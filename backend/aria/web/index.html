@@ -40,6 +40,12 @@
         </dl>
         <p class="hint">This is a demo, so no real person joins the call.</p>
       </section>
+      <section id="quality" aria-labelledby="quality-title" hidden>
+        <h3 id="quality-title">Quality score</h3>
+        <p id="quality-marks"></p>
+        <ul id="quality-lost"></ul>
+        <p id="quality-note" class="hint"></p>
+      </section>
       <h3>Transcript</h3>
       <ol id="record-steps"></ol>
       <p class="hint">Reply times are measured on Aria's side. The customer hears her slightly later.</p>
@@ -122,7 +128,7 @@
       <p id="history-error" class="hint" role="status"></p>
       <div id="history" class="scroll tall" hidden>
         <table>
-          <thead><tr><th>Call</th><th>Started</th><th>Length</th><th>Reason</th><th>Result</th></tr></thead>
+          <thead><tr><th>Call</th><th>Started</th><th>Length</th><th>Reason</th><th>Result</th><th>Accuracy</th><th>Policy</th></tr></thead>
           <tbody id="calls"></tbody>
         </table>
       </div>

@@ -35,6 +35,21 @@ function stepRow(step) {
   return row;
 }
 
+function drawQuality(quality) {
+  $("quality-marks").textContent = quality ? `Accuracy ${quality.accuracy} out of 100. Policy ${quality.policy} out of 100.` : "";
+  $("quality-lost").replaceChildren(...(quality?.lost ?? []).map((mark) => {
+    const row = element("li", "");
+    row.append(
+      element("strong", `Lost ${mark.marks} for ${mark.part}: ${mark.rule}`),
+      element("blockquote", mark.quote),
+      element("p", mark.why));
+    return row;
+  }));
+  $("quality-note").textContent = !quality ? "This call was not scored. Either the customer said nothing, or the check could not run."
+    : quality.lost.length ? "Aria's words are copied from the transcript. An AI model judged them, so read the line before you act on it."
+    : "No mistakes were found. An AI model checked this call, and it can miss one.";
+}
+
 function drawCall(call, waiting) {
   $("record").hidden = false;
   $("record-title").textContent = call.call_id;
@@ -43,6 +58,8 @@ function drawCall(call, waiting) {
     ?? (waiting ? "Aria is writing the call record." : "No record was saved for this call.");
   $("record-json").hidden = !call.record;
   $("record-json").textContent = JSON.stringify(call.record, null, 2);
+  $("quality").hidden = !call.record;
+  drawQuality(call.quality);
   $("record-steps").replaceChildren(...call.steps.map(stepRow));
   $("handoff").hidden = !call.handoff;
   if (call.handoff) {
@@ -90,6 +107,8 @@ async function loadHistory() {
         call.seconds === null ? "Not finished" : clock(call.seconds),
         INTENTS[call.record?.customer_intent] ?? "No record",
         RESULTS[call.record?.resolution_status] ?? "No record",
+        call.quality?.accuracy ?? "Not scored",
+        call.quality?.policy ?? "Not scored",
       ]) row.insertCell().textContent = value;
       return row;
     }));
