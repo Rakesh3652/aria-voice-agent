@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Aria: Aura Skincare support</title>
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1d2b26; }
+  button { font: inherit; padding: .6rem 1.2rem; border-radius: 8px; border: 1px solid #1f6f54; background: #1f6f54; color: #fff; cursor: pointer; }
+  button.quiet { background: #fff; color: #1f6f54; }
+  button:disabled { opacity: .45; cursor: default; }
+  #status { font-weight: 600; margin: 1rem 0; }
+  #error { color: #a3261b; }
+  #transcript p { margin: .4rem 0; }
+  #transcript .aria { color: #1f6f54; }
+  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
+  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #dde5e1; }
+</style>
+<h1>Talk to Aria</h1>
+<button id="start">Start Call</button>
+<button id="end" class="quiet" disabled>End Call</button>
+<p id="status" role="status">Ready</p>
+<p id="error" role="alert"></p>
+<div id="transcript" aria-live="polite"></div>
+<h2>Sample orders</h2>
+<table><thead><tr><th>Order<th>Phone digits<th>Item<th>Status</thead><tbody id="orders"></tbody></table>
+<p><button id="reset" class="quiet">Reset demo data</button></p>
+<script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+<script>
+const $ = (id) => document.getElementById(id);
+const LABELS = { initializing: "Connecting", idle: "Listening", listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
+let room;
+
+function show(status, error = "") { $("status").textContent = status; $("error").textContent = error; }
+function inCall(yes) { $("start").disabled = yes; $("end").disabled = !yes; }
+
+function drawOrders(orders) {
+  $("orders").replaceChildren(...orders.map((o) => {
+    const row = document.createElement("tr");
+    for (const value of [o.id, o.phone_last4, o.item, o.status]) row.insertCell().textContent = value;
+    return row;
+  }));
+}
+const loadOrders = async () => drawOrders(await (await fetch("/api/orders")).json());
+
+async function start() {
+  show("Connecting"); inCall(true); $("transcript").replaceChildren();
+  try {
+    const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
+    microphone.getTracks().forEach((t) => t.stop()); // only checks the permission
+    const response = await fetch("/api/calls", { method: "POST" });
+    const pass = await response.json();
+    if (!response.ok) throw new Error(pass.detail);
+    room = new LivekitClient.Room();
+    room.on("trackSubscribed", (track) => { if (track.kind === "audio") document.body.append(track.attach()); });
+    room.on("participantAttributesChanged", (changed) => {
+      const state = changed["lk.agent.state"];
+      if (state) show(LABELS[state] ?? state);
+    });
+    room.on("disconnected", () => { inCall(false); show("Call ended"); loadOrders(); });
+    room.registerTextStreamHandler("lk.transcription", async (reader, from) => {
+      const id = "line-" + (reader.info.attributes["lk.segment_id"] ?? reader.info.id);
+      let line = $(id);
+      if (!line) {
+        line = document.createElement("p"); line.id = id; $("transcript").append(line);
+        line.className = from.identity === room.localParticipant.identity ? "customer" : "aria";
+      }
+      const who = line.className === "aria" ? "Aria: " : "You: ";
+      let text = "";
+      for await (const part of reader) { text += part; line.textContent = who + text; }
+      loadOrders();
+    });
+    await room.connect(pass.url, pass.token);
+    await room.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
+  } catch (error) {
+    room?.disconnect(); inCall(false);
+    show("Not connected", error.name === "NotAllowedError"
+      ? "The microphone is blocked. Allow it in the address bar, then press Start Call again."
+      : error.name === "NotFoundError" ? "No microphone was found." : error.message);
+  }
+}
+$("start").onclick = start;
+$("end").onclick = () => room?.disconnect();
+$("reset").onclick = async () => drawOrders(await (await fetch("/api/demo/reset", { method: "POST" })).json());
+loadOrders();
+</script>
+</html>
