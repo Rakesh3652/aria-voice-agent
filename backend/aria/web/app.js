@@ -1,6 +1,26 @@
 const $ = (id) => document.getElementById(id);
 const LABELS = { initializing: "Connecting", idle: "Listening", listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
-let room, callId, waiting = [];
+let room, callId, problem, waiting = [];
+// What Aria reports just before she ends a call that she cannot continue.
+const PROBLEMS = {
+  hearing: "Aria could not hear you, because the speech service is not working.",
+  thinking: "Aria could not answer, because the AI service is not working.",
+  speaking: "Aria could not speak, because the voice service is not working.",
+  orders: "Aria could not look up orders, because the order database is not working.",
+};
+const TRY_LATER = "Please try again in a few minutes.";
+const TRY_AGAIN = "Please press Start Call again.";
+
+// Our own messages are shown as they are. Anything else would be technical English.
+class Told extends Error {}
+async function ask(url, options, fallback) {
+  let response;
+  try { response = await fetch(url, options); }
+  catch { throw new Told("The server cannot be reached. Please check your internet connection."); }
+  const answer = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Told(typeof answer.detail === "string" ? answer.detail : fallback);
+  return answer;
+}
 
 function show(status, error = "") { $("status").textContent = status; $("error").textContent = error; }
 // Online, Aria may sleep when nobody is calling, and then she needs a moment to join.
@@ -10,7 +30,7 @@ function waitForAria() {
     setTimeout(() => show("Waking Aria up. This can take 20 seconds."), 4000),
     setTimeout(async () => {
       await thisRoom.disconnect();
-      show("Not connected", "Aria did not answer. Please press Start Call again.");
+      show("Not connected", `Aria did not answer. ${TRY_AGAIN}`);
     }, 45000),
   ];
 }
@@ -24,25 +44,43 @@ function drawOrders(orders) {
     return row;
   }));
 }
-const loadOrders = async () => drawOrders(await (await fetch("/api/orders")).json());
+async function loadOrders(options) {
+  try {
+    drawOrders(await ask(options ? "/api/demo/reset" : "/api/orders", options, `The orders could not be loaded. ${TRY_LATER}`));
+    $("orders-error").textContent = "";
+  } catch (error) { $("orders-error").textContent = error.message; }
+}
 
 async function start() {
-  show("Connecting"); inCall(true); $("transcript").replaceChildren(); closeCall(); callId = null;
+  show("Connecting"); inCall(true); $("transcript").replaceChildren(); closeCall(); callId = problem = null;
   try {
     const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
     microphone.getTracks().forEach((t) => t.stop()); // only checks the permission
-    const response = await fetch("/api/calls", { method: "POST" });
-    const pass = await response.json();
-    if (!response.ok) throw new Error(pass.detail);
+    const pass = await ask("/api/calls", { method: "POST" }, `The call could not be started. ${TRY_LATER}`);
     room = new LivekitClient.Room();
     room.on("trackSubscribed", (track) => { if (track.kind === "audio") document.body.append(track.attach()); });
-    room.on("participantAttributesChanged", (changed) => {
+    const readAria = (changed) => {
       const state = changed["lk.agent.state"];
-      if (state) { stopWaiting(); show(LABELS[state] ?? state); }
+      if (state) { stopWaiting(); if (!problem) show(LABELS[state] ?? state); }
       if (changed.call_id) callId = changed.call_id;
-    });
-    room.on("disconnected", () => {
-      stopWaiting(); inCall(false); show("Call ended"); loadOrders();
+      if (changed.problem) { problem = `${PROBLEMS[changed.problem]} ${TRY_LATER}`; show("Ending the call", problem); }
+    };
+    room.on("participantAttributesChanged", readAria);
+    room.on("participantConnected", (aria) => readAria(aria.attributes)); // she may have news already
+    room.on("reconnecting", () => show("Reconnecting", "The connection is weak."));
+    room.on("reconnected", () => show("Listening"));
+    // Aria closes the room herself. If she is gone and it stays open, something broke.
+    const thisRoom = room;
+    room.on("participantDisconnected", () => setTimeout(() => {
+      if (thisRoom.state === "disconnected") return;
+      problem ??= `The call stopped unexpectedly. ${TRY_AGAIN}`;
+      thisRoom.disconnect();
+    }, 3000));
+    room.on("disconnected", (reason) => {
+      const why = LivekitClient.DisconnectReason;
+      const planned = [why.CLIENT_INITIATED, why.ROOM_DELETED, why.PARTICIPANT_REMOVED].includes(reason);
+      if (!planned) problem ??= `The connection was lost. ${TRY_AGAIN}`;
+      stopWaiting(); inCall(false); show("Call ended", problem ?? ""); loadOrders();
       if (callId) showCall(callId, { justEnded: true }).then(() => $("transcript").replaceChildren());
     });
     room.registerTextStreamHandler("lk.transcription", async (reader, from) => {
@@ -64,19 +102,23 @@ async function start() {
       line?.append(" ", element("small", responseTime(ms)));
     });
     waitForAria();
-    await room.connect(pass.url, pass.token);
+    try { await room.connect(pass.url, pass.token); }
+    catch { throw new Told(`The call service is not answering. ${TRY_LATER}`); }
     await room.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
   } catch (error) {
     stopWaiting(); room?.disconnect(); inCall(false);
     show("Not connected", error.name === "NotAllowedError"
       ? "The microphone is blocked. Allow it in the address bar, then press Start Call again."
-      : error.name === "NotFoundError" ? "No microphone was found." : error.message);
+      : error.name === "NotFoundError" ? "No microphone was found. Connect one, then press Start Call again."
+      : error.name === "NotReadableError" ? "Another app is using the microphone. Close it, then press Start Call again."
+      : error instanceof Told ? error.message : `The call could not be started. ${TRY_AGAIN}`);
+    console.error(error);
   }
 }
 $("start").onclick = start;
 $("close-record").onclick = closeCall;
 $("end").onclick = () => room?.disconnect();
-$("reset").onclick = async () => drawOrders(await (await fetch("/api/demo/reset", { method: "POST" })).json());
+$("reset").onclick = () => loadOrders({ method: "POST" });
 loadOrders();
 loadHistory();
 
