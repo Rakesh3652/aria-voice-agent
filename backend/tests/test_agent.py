@@ -105,10 +105,3 @@ def test_silence_gets_one_check_in_then_a_goodbye(factory, monkeypatch):
     monkeypatch.setattr(agent, "SILENCE_SECONDS", 0.3)
     lines = hold_call(factory, [], [], wait=2.5, silence=0.3)
     assert lines == [("aria", CHECK_IN["en"]), ("aria", SILENT_GOODBYE["en"])]
-
-
-@pytest.mark.parametrize("text, language", [
-    ("Where is my order?", "en"), ("मेरा order कहाँ है?", "hi"), ("", "en"),
-])
-def test_language_of(text, language):
-    assert agent.language_of(text) == language

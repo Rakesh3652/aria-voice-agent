@@ -5,7 +5,6 @@ Run `python -m aria.agent dev` to wait for calls.
 
 import asyncio
 import logging
-import re
 from collections.abc import Callable
 
 from livekit.agents import (
@@ -16,6 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aria import tools
 from aria.db import make_engine, make_session_factory
+from aria.language import HOW_TO_REPLY, conversation_language, voice_code
 from aria.models import Base, Call, TranscriptLine, now
 from aria.prompt import CHECK_IN, GREETING, INSTRUCTIONS, SILENT_GOODBYE
 from aria.tools import CallState
@@ -25,11 +25,6 @@ log = logging.getLogger("aria")
 AGENT_NAME = "aria"
 VOICE = "simran_enhi_customer"  # recorded for mixed Hindi and English support calls
 SILENCE_SECONDS = 8.0
-
-
-def language_of(text: str) -> str:
-    """'hi' when there is any Hindi script, so the voice pronounces it correctly."""
-    return "hi" if re.search(r"[\u0900-\u097F]", text) else "en"
 
 
 class Aria(Agent):
@@ -50,6 +45,13 @@ class Aria(Agent):
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
         # cancel_order uses this to check that the customer really spoke after being asked.
         self.state.user_turn += 1
+
+    def llm_node(self, chat_ctx, tools, model_settings):
+        # The last thing the model reads before every reply, so it carries the most weight.
+        customer_lines = [m.text_content or "" for m in chat_ctx.messages() if m.role == "user"]
+        chat_ctx = chat_ctx.copy()
+        chat_ctx.add_message(role="system", content=HOW_TO_REPLY[conversation_language(customer_lines)])
+        return Agent.default.llm_node(self, chat_ctx, tools, model_settings)
 
     @function_tool
     async def get_order_details(self, order_id: str, phone_last4: str) -> dict:
@@ -102,7 +104,7 @@ def save_line(db_factory: sessionmaker[Session], call_pk: int, speaker: str, tex
 def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker[Session]) -> None:
     """Save each line, keep the voice in the right language, and handle silence and errors."""
     silence: asyncio.Task | None = None
-    language = "en"
+    customer_lines: list[str] = []
 
     @session.on("conversation_item_added")
     def on_item(event) -> None:
@@ -116,13 +118,14 @@ def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker
 
     @session.on("user_input_transcribed")
     def on_heard(event) -> None:
-        nonlocal language
         if event.is_final and event.transcript.strip():
-            language = language_of(event.transcript)
+            customer_lines.append(event.transcript)
             if isinstance(session.tts, sarvam.TTS):
-                session.tts.update_options(target_language_code=f"{language}-IN")
+                session.tts.update_options(
+                    target_language_code=voice_code(conversation_language(customer_lines)))
 
     async def handle_silence() -> None:
+        language = "en" if conversation_language(customer_lines) == "English" else "hi"
         await session.say(CHECK_IN[language])
         await asyncio.sleep(SILENCE_SECONDS)
         await session.say(SILENT_GOODBYE[language], allow_interruptions=False)
