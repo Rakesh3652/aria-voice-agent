@@ -4,7 +4,6 @@ Run `python -m uvicorn aria.api:app`, then open http://localhost:8000.
 """
 
 import os
-import urllib.request
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -22,25 +21,10 @@ from aria.settings import (
     AGENT_NAME, MAX_CALL_SECONDS, MAX_CALLS_AT_ONCE, VoiceSettings, load_settings, reset_settings, save_settings,
 )
 
-ARIA_HEALTH = "http://127.0.0.1:8081/"  # LiveKit's address for this when run with "start"
-
 app = FastAPI(title="Aria")
 engine = make_engine()
 prepare(engine)
 db_factory = make_session_factory(engine)
-
-
-@app.get("/api/health")
-def health() -> dict:
-    """The host sends callers here only after this answers, so it checks both halves of the app."""
-    with db_factory() as db:
-        db.execute(select(1))
-    try:
-        # Aria's own check. It fails while she is not connected to LiveKit.
-        urllib.request.urlopen(ARIA_HEALTH, timeout=3).close()
-    except OSError as error:
-        raise HTTPException(503, "Aria is not ready to take calls.") from error
-    return {"status": "ok"}
 
 
 @app.post("/api/calls")

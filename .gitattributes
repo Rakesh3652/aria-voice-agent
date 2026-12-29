@@ -1,2 +1,0 @@
-# Linux cannot run this file with Windows line endings.
-*.sh text eol=lf

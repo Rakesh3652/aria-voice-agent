@@ -1,0 +1,4 @@
+# Aria herself.
+-r requirements.txt
+livekit-agents==1.9.7
+livekit-plugins-sarvam==1.9.7

@@ -12,7 +12,7 @@ load_dotenv(ROOT / ".env")
 
 
 def _with_driver(url: str) -> str:
-    # Hosts such as Railway give "postgresql://"; SQLAlchemy needs the driver name too.
+    # Hosts such as Supabase give "postgresql://"; SQLAlchemy needs the driver name too.
     for prefix in ("postgres://", "postgresql://"):
         if url.startswith(prefix):
             return "postgresql+psycopg://" + url.removeprefix(prefix)
@@ -22,7 +22,11 @@ def _with_driver(url: str) -> str:
 def make_engine(url: str | None = None) -> Engine:
     # pool_pre_ping reconnects when the host has closed an idle connection.
     url = url or os.getenv("DATABASE_URL") or f"sqlite:///{(ROOT / 'backend' / 'aria.db').as_posix()}"
-    return create_engine(_with_driver(url), pool_pre_ping=True)
+    url = _with_driver(url)
+    # Supabase shares its connections between many clients, so a statement prepared on one
+    # may be missing on the next. None turns prepared statements off.
+    options = {"prepare_threshold": None} if url.startswith("postgresql") else {}
+    return create_engine(url, pool_pre_ping=True, connect_args=options)
 
 
 def make_session_factory(engine: Engine) -> sessionmaker[Session]:

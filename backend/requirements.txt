@@ -1,8 +1,6 @@
+# The web page. Vercel installs this file, so it leaves out Aria's much larger voice library.
 SQLAlchemy>=2.1,<2.2
 psycopg[binary]>=3.3,<4
 python-dotenv>=1.0
 fastapi>=0.170,<1
-uvicorn[standard]>=0.30
-livekit-agents==1.9.7
-livekit-plugins-sarvam==1.9.7
-pytest>=9.2,<10
+livekit-api>=2.1,<3

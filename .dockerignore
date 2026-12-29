@@ -1,7 +1,10 @@
-# Only what the Dockerfile copies is sent, so keys and local data can never end up in the image.
-*
-!backend/requirements.txt
-!backend/start.sh
-!backend/aria
+# Keys and local data must never be uploaded.
+**/.env
+**/.env.*
+**/*.db
 **/__pycache__
-**/.env*
+**/.pytest_cache
+**/.venv
+.git
+backend/tests
+DECISIONS.md

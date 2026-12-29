@@ -24,7 +24,7 @@ from aria.prompt import (
 )
 from aria.record import save_record
 from aria.settings import (
-    AGENT_NAME, MAX_CALL_SECONDS, MAX_CALLS_AT_ONCE, VOICES, VoiceSettings, load_settings,
+    AGENT_NAME, MAX_CALL_SECONDS, VOICES, VoiceSettings, load_settings,
 )
 from aria.speech import speakable
 from aria.spoken import find_order_details
@@ -229,14 +229,8 @@ def watch_call(
 
 
 # The default of 10 seconds could stop Aria while she is still writing the call record.
-# One process waits ready for the next call. The default is one for each processor core, and a
-# small online server does not have the memory for that.
-server = AgentServer(
-    shutdown_process_timeout=30.0, num_idle_processes=1,
-    # By default she takes no calls while the processor is busy. Starting one call is enough for
-    # that, and the next customer waited up to 14 seconds. So she counts the live calls instead.
-    load_fnc=lambda server: len(server.active_jobs) / MAX_CALLS_AT_ONCE, load_threshold=0.99,
-)
+# One process waits ready for the next call, which is enough for a small demo.
+server = AgentServer(shutdown_process_timeout=30.0, num_idle_processes=1)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)

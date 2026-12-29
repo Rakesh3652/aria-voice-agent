@@ -1,4 +1,3 @@
-import io
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -55,13 +54,6 @@ def test_calls_are_refused_while_all_lines_are_busy(client):
         db.commit()
     response = client.post("/api/calls")
     assert (response.status_code, response.json()["detail"][:18]) == (503, "All lines are busy")
-
-
-def test_health_needs_aria_as_well_as_the_page(client, monkeypatch):
-    monkeypatch.setattr(api, "ARIA_HEALTH", "http://127.0.0.1:1/")  # nothing answers here
-    assert client.get("/api/health").status_code == 503
-    monkeypatch.setattr(api.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"OK"))
-    assert client.get("/api/health").status_code == 200
 
 
 def test_reset_brings_back_a_cancelled_order(client):
