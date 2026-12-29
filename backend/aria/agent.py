@@ -21,6 +21,7 @@ from aria.models import Base, Call, TranscriptLine, now
 from aria.prompt import (
     CHECK_IN, CONNECTING, CONNECTING_DAMAGED, GREETING, INSTRUCTIONS, SILENT_GOODBYE,
 )
+from aria.record import save_record
 from aria.settings import VOICES, VoiceSettings, load_settings
 from aria.speech import speakable
 from aria.spoken import find_order_details
@@ -30,6 +31,7 @@ from aria.tools import CallState
 log = logging.getLogger("aria")
 
 AGENT_NAME = "aria"
+LLM_MODEL = "sarvam-105b-conversations"
 SILENCE_SECONDS = 8.0
 PAUSE_MS = 400  # this much quiet means the customer has finished
 
@@ -216,7 +218,8 @@ def watch_call(
         log.error("Provider error: %s", event.error)
 
 
-server = AgentServer()
+# The default of 10 seconds could stop Aria while she is still writing the call record.
+server = AgentServer(shutdown_process_timeout=30.0)
 
 
 @server.rtc_session(agent_name=AGENT_NAME)
@@ -235,7 +238,7 @@ async def answer_call(ctx: JobContext) -> None:
             # Do not add "ORD": it made "order one zero three" come back as just "ORD".
             keyterms=["Aria", "Aura Skincare", "Vitamin C Serum", "Rose Toner"],
         ),
-        llm=sarvam.LLM(model="sarvam-105b-conversations", temperature=0.2),
+        llm=sarvam.LLM(model=LLM_MODEL, temperature=0.2),
         tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICES["Simran"]),
         # Sarvam decides when the customer has finished. This detector runs on our side and
         # only notices that they started, so Aria can stop talking without waiting for text.
@@ -258,7 +261,10 @@ async def answer_call(ctx: JobContext) -> None:
         with db_factory() as db:
             db.get(Call, state.call_pk).ended_at = now()
             db.commit()
-        await ctx.delete_room()  # tells the browser that the call is over
+        try:
+            await ctx.delete_room()  # tells the browser that the call is over
+        finally:
+            await save_record(db_factory, state.call_pk, sarvam.LLM(model=LLM_MODEL, temperature=0))
 
     ctx.add_shutdown_callback(finish)
     # The conversation ending does not end the job by itself, so finish it here.

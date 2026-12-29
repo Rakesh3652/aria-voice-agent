@@ -73,6 +73,7 @@ class ToolEvent(Base):
     id: Mapped[int] = mapped_column(primary_key=True)
     call_pk: Mapped[int] = mapped_column(ForeignKey("calls.id"), index=True)
     tool: Mapped[str] = mapped_column(String(50))
+    order_id: Mapped[str | None] = mapped_column(String(16))  # as asked for, so not always real
     code: Mapped[str] = mapped_column(String(50))
     at: Mapped[datetime] = mapped_column(default=now)
 

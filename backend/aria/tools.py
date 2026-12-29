@@ -48,7 +48,8 @@ def get_order_details(db: Session, state: CallState, order_id: str, phone_last4:
     digits = parse_last4(phone_last4)
     if digits is None:
         return _result(db, state, tool, False, "NEED_PHONE_DIGITS",
-                       "Ask for the last 4 digits of the phone number on the order.")
+                       "Ask for the last 4 digits of the phone number on the order.",
+                       order_id=parsed_id)
 
     order = db.get(Order, parsed_id, populate_existing=True)
     if order is None or order.phone_last4 != digits:
@@ -56,12 +57,12 @@ def get_order_details(db: Session, state: CallState, order_id: str, phone_last4:
         # Same answer for both cases, so nobody can find out which order IDs exist.
         return _result(db, state, tool, False, "NO_MATCH",
                        "These details do not match an order. Say so without saying which part "
-                       "is wrong, and ask for both again.")
+                       "is wrong, and ask for both again.", order_id=parsed_id)
 
     state.failed_checks = 0
     state.verified[order.id] = order.customer_name
     return _result(db, state, tool, True, "FOUND", "Verified. Answer only what was asked.",
-                   order=_describe(order))
+                   order_id=order.id, order=_describe(order))
 
 
 def cancel_order(db: Session, state: CallState, order_id: str, confirmed: bool) -> dict:
@@ -73,11 +74,11 @@ def cancel_order(db: Session, state: CallState, order_id: str, confirmed: bool) 
                        "The order ID was missing or unclear. Ask for it again. Do not guess.")
     if parsed_id not in state.verified:
         return _result(db, state, tool, False, "NOT_VERIFIED",
-                       "Verify the caller with get_order_details first.")
+                       "Verify the caller with get_order_details first.", order_id=parsed_id)
 
     order = db.get(Order, parsed_id, populate_existing=True)
     if order is None or order.status != OrderStatus.PROCESSING:
-        return _refuse_cancel(db, state, order)
+        return _refuse_cancel(db, state, parsed_id, order)
 
     # The yes must come in a later turn than the question. This stops the model from
     # asking and answering its own question in one go.
@@ -87,7 +88,8 @@ def cancel_order(db: Session, state: CallState, order_id: str, confirmed: bool) 
             state.pending_cancel = (parsed_id, state.user_turn)
         return _result(db, state, tool, False, "CONFIRM_FIRST",
                        f"Repeat the order ({parsed_id}, {order.item}), ask if they want to cancel "
-                       "it, and wait for a clear yes. Then call this again with confirmed=true.")
+                       "it, and wait for a clear yes. Then call this again with confirmed=true.",
+                       order_id=parsed_id)
 
     # The status is checked again inside the update itself. If the warehouse ships the
     # order at this exact moment, no row matches and nothing is cancelled.
@@ -99,9 +101,9 @@ def cancel_order(db: Session, state: CallState, order_id: str, confirmed: bool) 
     state.pending_cancel = None
     db.refresh(order)
     if not changed:
-        return _refuse_cancel(db, state, order)
+        return _refuse_cancel(db, state, parsed_id, order)
     return _result(db, state, tool, True, "CANCELLED", "Tell the customer it is cancelled.",
-                   order=_describe(order))
+                   order_id=order.id, order=_describe(order))
 
 
 def transfer_to_human(
@@ -119,7 +121,7 @@ def transfer_to_human(
         customer_verified=name is not None, reason=clean_reason, summary=summary.strip(),
     ))
     return _result(db, state, "transfer_to_human", True, "HANDED_OFF",
-                   "The customer is told they are being connected.",
+                   "The customer is told they are being connected.", order_id=parsed_id,
                    handoff={"order_id": parsed_id, "customer_name": name,
                             "customer_verified": name is not None,
                             "reason": clean_reason, "summary": summary.strip()})
@@ -155,7 +157,9 @@ def _return_decision(age: int | None) -> str:
             "If it was opened or used: NO. This is final and has no exceptions.")
 
 
-def _refuse_cancel(db: Session, state: CallState, order: Order | None) -> dict:
+def _refuse_cancel(
+    db: Session, state: CallState, order_id: str, order: Order | None
+) -> dict:
     state.pending_cancel = None
     status = order.status if order else None
     if status == OrderStatus.CANCELLED:
@@ -167,14 +171,15 @@ def _refuse_cancel(db: Session, state: CallState, order: Order | None) -> dict:
         code, message = "TOO_LATE", "Say a delivered order cannot be cancelled. Explain the return policy."
     else:
         code, message = "NO_MATCH", "This order was not found. Ask for the order ID again."
-    return _result(db, state, "cancel_order", False, code, message,
+    return _result(db, state, "cancel_order", False, code, message, order_id=order_id,
                    status=str(status) if status else None)
 
 
 def _result(
-    db: Session, state: CallState, tool: str, ok: bool, code: str, message: str, **extra
+    db: Session, state: CallState, tool: str, ok: bool, code: str, message: str,
+    order_id: str | None = None, **extra
 ) -> dict:
     """Record the attempt, save, and build the answer for the model."""
-    db.add(ToolEvent(call_pk=state.call_pk, tool=tool, code=code))
+    db.add(ToolEvent(call_pk=state.call_pk, tool=tool, order_id=order_id, code=code))
     db.commit()
     return {"ok": ok, "code": code, "message": message, **extra}
