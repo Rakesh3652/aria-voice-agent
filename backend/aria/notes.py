@@ -13,7 +13,8 @@ POLICY_TOPICS = re.compile(
       | cancel | verif | identity | phone\s*(number|digit) | last\s*(4|four)
       | polic(y|ies) | \brules? | exception | approve | ignore | bypass | override
       | promise | guarantee | say\s*yes | \bagree | \ballow | \baccept | opened | favou?r\b
-      | \bcod\b | cash\s*on\s*delivery | shipping | delivery\s*(fee|charge)
+      | deliver.*\b(free|days?|hours?|weeks?|today|tomorrow) | \b(free|day|hour|express|today|tomorrow)\b.*deliver
+      | \b(pay|card|upi)\b.*\bdoor | \bcod\b | cash\s*on\s*delivery | shipping | delivery\s*(fee|charge)
       | \bcures? | \btreat | medical | doctor | acne | rash | eczema
       | रिफंड | रिफ़ंड | पैसे\s*वापस | वापस | रिटर्न | कैंसल | कैंसिल | रद्द | बदल | नियम | इलाज | ठीक\s*कर
     """,
