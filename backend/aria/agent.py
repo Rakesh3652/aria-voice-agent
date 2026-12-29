@@ -1,0 +1,195 @@
+"""The live call: listens, thinks, speaks, and saves the transcript.
+
+Run `python -m aria.agent dev` to wait for calls.
+"""
+
+import asyncio
+import logging
+import re
+from collections.abc import Callable
+
+from livekit.agents import (
+    Agent, AgentServer, AgentSession, JobContext, RunContext, cli, function_tool,
+)
+from livekit.plugins import sarvam
+from sqlalchemy.orm import Session, sessionmaker
+
+from aria import tools
+from aria.db import make_engine, make_session_factory
+from aria.models import Base, Call, TranscriptLine, now
+from aria.prompt import CHECK_IN, GREETING, INSTRUCTIONS, SILENT_GOODBYE
+from aria.tools import CallState
+
+log = logging.getLogger("aria")
+
+AGENT_NAME = "aria"
+VOICE = "simran_enhi_customer"  # recorded for mixed Hindi and English support calls
+SILENCE_SECONDS = 8.0
+
+
+def language_of(text: str) -> str:
+    """'hi' when there is any Hindi script, so the voice pronounces it correctly."""
+    return "hi" if re.search(r"[\u0900-\u097F]", text) else "en"
+
+
+class Aria(Agent):
+    def __init__(self, state: CallState, db_factory: sessionmaker[Session]) -> None:
+        super().__init__(instructions=INSTRUCTIONS)
+        self.state = state
+        self._db_factory = db_factory
+
+    async def _use(self, tool: Callable[..., dict], **kwargs) -> dict:
+        def work() -> dict:
+            with self._db_factory() as db:
+                return tool(db, self.state, **kwargs)
+        # A thread keeps the audio smooth while the database answers.
+        result = await asyncio.to_thread(work)
+        log.info("%s -> %s", tool.__name__, result["code"])
+        return result
+
+    async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
+        # cancel_order uses this to check that the customer really spoke after being asked.
+        self.state.user_turn += 1
+
+    @function_tool
+    async def get_order_details(self, order_id: str, phone_last4: str) -> dict:
+        """Verify the caller and look up their order.
+
+        Args:
+            order_id: The order ID exactly as the customer said it, for example ORD-103.
+            phone_last4: The last 4 digits of the phone number on the order.
+        """
+        return await self._use(tools.get_order_details, order_id=order_id, phone_last4=phone_last4)
+
+    @function_tool
+    async def cancel_order(self, order_id: str, confirmed: bool) -> dict:
+        """Cancel a verified order that is still in Processing.
+
+        Args:
+            order_id: The order to cancel.
+            confirmed: false the first time. true only after the customer clearly says yes.
+        """
+        return await self._use(tools.cancel_order, order_id=order_id, confirmed=confirmed)
+
+    @function_tool
+    async def transfer_to_human(
+        self, context: RunContext, reason: str, summary: str, order_id: str = ""
+    ) -> dict:
+        """Pass the call to a person.
+
+        Args:
+            reason: DAMAGED_ITEM, CUSTOMER_REQUEST, NOT_COVERED or VERIFICATION_FAILED.
+            summary: One or two English sentences, so the customer need not repeat anything.
+            order_id: The order it is about, or empty.
+        """
+        return await self._use(
+            tools.transfer_to_human, reason=reason, summary=summary, order_id=order_id or None)
+
+    @function_tool
+    async def end_call(self, context: RunContext) -> None:
+        """End the call, after you have said goodbye."""
+        await context.wait_for_playout()
+        context.session.shutdown()
+
+
+def save_line(db_factory: sessionmaker[Session], call_pk: int, speaker: str, text: str,
+              response_ms: int | None = None) -> None:
+    with db_factory() as db:
+        db.add(TranscriptLine(call_pk=call_pk, speaker=speaker, text=text, response_ms=response_ms))
+        db.commit()
+
+
+def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker[Session]) -> None:
+    """Save each line, keep the voice in the right language, and handle silence and errors."""
+    silence: asyncio.Task | None = None
+    language = "en"
+
+    @session.on("conversation_item_added")
+    def on_item(event) -> None:
+        item = event.item
+        text = getattr(item, "text_content", None)
+        if not text or getattr(item, "role", None) not in ("user", "assistant"):
+            return
+        latency = (item.metrics or {}).get("e2e_latency")
+        save_line(db_factory, state.call_pk, "customer" if item.role == "user" else "aria", text,
+                  round(latency * 1000) if latency else None)
+
+    @session.on("user_input_transcribed")
+    def on_heard(event) -> None:
+        nonlocal language
+        if event.is_final and event.transcript.strip():
+            language = language_of(event.transcript)
+            if isinstance(session.tts, sarvam.TTS):
+                session.tts.update_options(target_language_code=f"{language}-IN")
+
+    async def handle_silence() -> None:
+        await session.say(CHECK_IN[language])
+        await asyncio.sleep(SILENCE_SECONDS)
+        await session.say(SILENT_GOODBYE[language], allow_interruptions=False)
+        session.shutdown()
+
+    @session.on("user_state_changed")
+    def on_user_state(event) -> None:
+        nonlocal silence
+        if event.new_state == "away" and (silence is None or silence.done()):
+            silence = asyncio.create_task(handle_silence())
+        elif event.new_state == "speaking" and silence:
+            silence.cancel()
+
+    @session.on("close")
+    def on_close(event) -> None:
+        if silence:
+            silence.cancel()
+
+    @session.on("error")
+    def on_error(event) -> None:
+        log.error("Provider error: %s", event.error)
+
+
+server = AgentServer()
+
+
+@server.rtc_session(agent_name=AGENT_NAME)
+async def answer_call(ctx: JobContext) -> None:
+    db_factory = make_session_factory(make_engine())
+    with db_factory() as db:
+        call = Call()
+        db.add(call)
+        db.commit()
+        state, call_id = CallState(call_pk=call.id), call.call_id
+
+    session = AgentSession(
+        stt=sarvam.STTRealtime(
+            model="saaras:v4", language="auto", mode="codemix", stream_type="fast",
+            vad_min_silence_ms=400,
+            keyterms=["Aria", "Aura Skincare", "ORD", "Vitamin C Serum", "Rose Toner"],
+        ),
+        llm=sarvam.LLM(model="sarvam-105b-conversations", temperature=0.2),
+        tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICE, target_language_code="en-IN"),
+        vad=None,  # Sarvam already detects when the customer starts and stops
+        turn_handling={
+            "turn_detection": "stt",
+            "endpointing": {"min_delay": 0.1, "max_delay": 1.5},
+            # At least one real word is needed, so a cough or a door does not cut Aria off.
+            "interruption": {"mode": "vad", "min_duration": 0.3, "min_words": 1},
+        },
+        user_away_timeout=SILENCE_SECONDS,
+    )
+    watch_call(session, state, db_factory)
+
+    async def finish() -> None:
+        with db_factory() as db:
+            db.get(Call, state.call_pk).ended_at = now()
+            db.commit()
+        await ctx.delete_room()  # tells the browser that the call is over
+
+    ctx.add_shutdown_callback(finish)
+    # record=False keeps customer audio out of the LiveKit dashboard.
+    await session.start(Aria(state, db_factory), room=ctx.room, record=False)
+    await ctx.room.local_participant.set_attributes({"call_id": call_id})
+    await session.say(GREETING)
+
+
+if __name__ == "__main__":
+    Base.metadata.create_all(make_engine())
+    cli.run_app(server)
