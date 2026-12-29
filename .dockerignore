@@ -6,5 +6,6 @@
 **/.pytest_cache
 **/.venv
 backend/tests
+backend/evals
 .git
 DECISIONS.md
