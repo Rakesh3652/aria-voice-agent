@@ -113,7 +113,8 @@ stay on because she waits for calls: a host that sleeps would leave the first ca
   when a request comes in, and its free plan stops it after 5 minutes.
 - Railway keeps her running, and holds the page, Aria and the database in one project.
 - The page alone could run on Vercel, but Aria would still need a second host.
-- The cost: Railway's free trial ends after 30 days, or sooner if its $5 credit runs out.
+- The cost: a program that runs all day is not free for long, while a page alone can stay on
+  Vercel for nothing.
 
 With the host's limits (1 GB, 2 processors) on a laptop, it used about 390 MB while waiting and
 820 MB with five silent calls at once.
