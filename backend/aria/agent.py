@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable
 
 from livekit.agents import (
-    Agent, AgentServer, AgentSession, JobContext, RunContext, cli, function_tool,
+    Agent, AgentServer, AgentSession, JobContext, RunContext, cli, function_tool, inference,
 )
 from livekit.plugins import sarvam
 from sqlalchemy.orm import Session, sessionmaker
@@ -173,12 +173,16 @@ async def answer_call(ctx: JobContext) -> None:
         ),
         llm=sarvam.LLM(model="sarvam-105b-conversations", temperature=0.2),
         tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICE, target_language_code="en-IN"),
-        vad=None,  # Sarvam already detects when the customer starts and stops
+        # Sarvam decides when the customer has finished. This detector runs on our side and
+        # only notices that they started, so Aria can stop talking without waiting for text.
+        vad=inference.VAD(),
         turn_handling={
             "turn_detection": "stt",
             "endpointing": {"min_delay": 0.1, "max_delay": 1.5},
-            # At least one real word is needed, so a cough or a door does not cut Aria off.
-            "interruption": {"mode": "vad", "min_duration": 0.3, "min_words": 1},
+            # Aria pauses after 0.4 seconds of speech. If no words follow, it was only noise,
+            # and she carries on from where she stopped.
+            "interruption": {"mode": "vad", "min_duration": 0.4,
+                             "resume_false_interruption": True, "false_interruption_timeout": 1.0},
         },
         user_away_timeout=SILENCE_SECONDS,
     )
