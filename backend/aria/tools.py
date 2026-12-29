@@ -62,7 +62,7 @@ def get_order_details(db: Session, state: CallState, order_id: str, phone_last4:
     state.failed_checks = 0
     state.verified[order.id] = order.customer_name
     return _result(db, state, tool, True, "FOUND", "Verified. Answer only what was asked.",
-                   order_id=order.id, order=_describe(order))
+                   order_id=order.id, order=describe_order(order))
 
 
 def cancel_order(db: Session, state: CallState, order_id: str, confirmed: bool) -> dict:
@@ -103,7 +103,7 @@ def cancel_order(db: Session, state: CallState, order_id: str, confirmed: bool) 
     if not changed:
         return _refuse_cancel(db, state, parsed_id, order)
     return _result(db, state, tool, True, "CANCELLED", "Tell the customer it is cancelled.",
-                   order_id=order.id, order=_describe(order))
+                   order_id=order.id, order=describe_order(order))
 
 
 def transfer_to_human(
@@ -127,7 +127,7 @@ def transfer_to_human(
                             "reason": clean_reason, "summary": summary.strip()})
 
 
-def _describe(order: Order) -> dict:
+def describe_order(order: Order) -> dict:
     """The order plus the policy sums, so the model never has to count days itself."""
     age = order.delivered_hours_ago if order.status == OrderStatus.DELIVERED else None
     return {

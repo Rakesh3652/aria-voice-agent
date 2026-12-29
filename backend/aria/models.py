@@ -94,6 +94,15 @@ class Handoff(Base):
     at: Mapped[datetime] = mapped_column(default=now)
 
 
+class QualityScore(Base):
+    """Kept apart from the call record, so the record has exactly the fields the shop asked for."""
+
+    __tablename__ = "quality_scores"
+
+    call_pk: Mapped[int] = mapped_column(ForeignKey("calls.id"), primary_key=True)
+    result: Mapped[dict] = mapped_column(JSON)
+
+
 class Setting(Base):
     """Voice settings chosen in the control panel."""
 

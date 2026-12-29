@@ -15,7 +15,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from aria.language import main_language
-from aria.models import Call, Handoff, ToolEvent, TranscriptLine
+from aria.models import Call, Handoff, QualityScore, ToolEvent, TranscriptLine
+from aria.quality import read_call, score_call
 from aria.settings import load_settings
 
 log = logging.getLogger("aria")
@@ -130,8 +131,14 @@ def build_record(db: Session, call: Call, opinion: Opinion | None) -> dict:
 async def save_record(factory: sessionmaker[Session], call_pk: int, model: llm.LLM) -> None:
     with factory() as db:
         conversation = conversation_text(db, call_pk)
-    opinion = await ask_opinion(model, conversation) if "CUSTOMER:" in conversation else SILENT
+        to_check = read_call(db, call_pk)
+    opinion, quality = SILENT, None
+    if "CUSTOMER:" in conversation:
+        opinion, quality = await asyncio.gather(
+            ask_opinion(model, conversation), score_call(model, to_check))
     with factory() as db:
         call = db.get(Call, call_pk)
         call.record = build_record(db, call, opinion)
+        if quality:
+            db.add(QualityScore(call_pk=call_pk, result=quality))
         db.commit()

@@ -14,7 +14,7 @@ from livekit import api as livekit
 from sqlalchemy import func, select
 
 from aria.db import make_engine, make_session_factory
-from aria.models import Call, Handoff, Order, ToolEvent, TranscriptLine, now
+from aria.models import Call, Handoff, Order, QualityScore, ToolEvent, TranscriptLine, now
 from aria.notes import split_notes
 from aria.seed import prepare, reset_orders
 from aria.settings import (
@@ -55,7 +55,8 @@ def start_call() -> dict:
 def list_calls() -> list[dict]:
     """The call history, newest first. "record" is null until a call has been written up."""
     with db_factory() as db:
-        return [_call_times(call) | {"record": call.record}
+        scores = {score.call_pk: score.result for score in db.scalars(select(QualityScore))}
+        return [_call_times(call) | {"record": call.record, "quality": scores.get(call.id)}
                 for call in db.scalars(select(Call).order_by(Call.id.desc()))]
 
 
@@ -72,6 +73,7 @@ def read_call(call_id: str) -> dict:
         events = db.scalars(select(ToolEvent).where(ToolEvent.call_pk == call.id))
         handoff = db.scalar(select(Handoff).where(Handoff.call_pk == call.id)
                             .order_by(Handoff.id.desc()).limit(1))
+        quality = db.get(QualityScore, call.id)
         steps = [{"at": _utc(line.at), "speaker": line.speaker, "text": line.text,
                   "response_ms": line.response_ms} for line in lines]
         steps += [{"at": _utc(e.at), "tool": e.tool, "code": e.code} for e in events]
@@ -80,6 +82,7 @@ def read_call(call_id: str) -> dict:
             step["seconds"] = max(0, round((step.pop("at") - _utc(call.started_at)).total_seconds()))
         return _call_times(call) | {
             "record": call.record,
+            "quality": quality and quality.result,
             "steps": steps,
             "handoff": handoff and {
                 "customer": handoff.customer_name, "order_id": handoff.order_id,
