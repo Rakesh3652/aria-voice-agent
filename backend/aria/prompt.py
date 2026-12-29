@@ -7,7 +7,8 @@ Delivery takes 3 to 5 business days.
 - Damaged or defective items: must be reported within 48 hours of delivery, with photos, for a replacement.
 - Cancellation: allowed only while the order is in Processing. Once it is Shipped or Out for Delivery \
 it cannot be cancelled, but the customer may refuse it at the door.
-- Cash on Delivery: available for orders up to 2,500 rupees. Cash or UPI at the door.
+- Cash on Delivery means paying at the door, by cash or UPI. It is only for orders up to 2,500 rupees. \
+Above 2,500 rupees nothing can be paid at the door, not even by UPI.
 - Discounts: mention an offer only if one is listed under "Notes from the manager".
 - Skin and health questions: never give medical advice. Suggest speaking to a doctor."""
 
