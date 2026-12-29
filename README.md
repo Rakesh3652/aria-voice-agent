@@ -7,9 +7,7 @@ when it does not.
 **Try it:** https://aria-voice-agent-lac.vercel.app (use Chrome and allow the microphone). The page
 lists six sample orders to ask about.
 
-**Status:** in progress. Voice calls, the control panel, call records, call history and the quality
-score work online, in English, Hindi and Hinglish. A clear message when a voice or AI service is down
-is not built yet.
+**Status:** everything in the brief is built and works online, in English, Hindi and Hinglish.
 
 ## How it works
 
@@ -102,6 +100,28 @@ checks of good calls kept full marks, and 86 of 92 checks of bad calls lost mark
 The rules were improved using these same calls, so expect a little less on real ones. What it misses most
 is a wrong number of days, such as "tomorrow" instead of "in 2 days". So full marks mean "no mistake found",
 not "no mistake", and the page says so.
+
+## When something breaks
+
+The customer always gets a message on the page, and the call ends instead of hanging. If Aria still has a
+voice, she also says sorry. Each case below was tested by breaking that part on purpose.
+
+| What breaks | What the customer sees |
+|---|---|
+| Speech to text, the AI model or the voice | Which one is not working, and to try again in a few minutes |
+| A service that goes silent without an error | The same message, once Aria has kept them waiting for 10 seconds in total |
+| The order database | That orders cannot be looked up |
+| The call service (LiveKit), or the internet | That it cannot be reached |
+| Aria herself crashes | "The call stopped unexpectedly", after about 25 seconds, when LiveKit notices |
+| The microphone | If it is blocked, missing or used by another app |
+
+The call record is then `UNRESOLVED` and starts with the reason. If the database is down there is no record.
+
+## What is missing
+
+- The handoff is simulated: no real person joins the call.
+- There is no sign-in, so anyone with the link can read calls and change settings.
+- Calls come from the web page. A real phone number is not connected.
 
 ## Set up (Windows, Python 3.12)
 
