@@ -4,8 +4,8 @@ from datetime import timedelta
 
 import pytest
 
-from aria.db import make_engine, make_session_factory
-from aria.models import Base, Call, TranscriptLine, now
+from aria.db import make_session_factory
+from aria.models import Call, TranscriptLine, now
 from aria.record import Opinion, ask_opinion, build_record, conversation_text, save_record
 from aria.seed import reset_orders
 from aria.settings import VoiceSettings, save_settings
@@ -32,9 +32,7 @@ class FakeModel:
 
 
 @pytest.fixture
-def factory():
-    engine = make_engine("sqlite://")
-    Base.metadata.create_all(engine)
+def factory(engine):
     factory = make_session_factory(engine)
     with factory() as db:
         reset_orders(db)

@@ -1,6 +1,6 @@
 """The six sample orders. Run `python -m aria.seed` to load or reset them."""
 
-from sqlalchemy import delete
+from sqlalchemy import Engine, delete, select
 from sqlalchemy.orm import Session
 
 from aria.db import make_engine, make_session_factory
@@ -42,6 +42,14 @@ def reset_orders(db: Session) -> None:
     db.execute(delete(Order))
     db.add_all(sample_orders())
     db.commit()
+
+
+def prepare(engine: Engine) -> None:
+    """Create the tables, and add the sample orders if there are none yet."""
+    Base.metadata.create_all(engine)
+    with make_session_factory(engine)() as db:
+        if db.scalar(select(Order).limit(1)) is None:
+            reset_orders(db)
 
 
 if __name__ == "__main__":

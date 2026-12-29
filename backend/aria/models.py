@@ -3,7 +3,7 @@
 from datetime import UTC, datetime
 from enum import StrEnum
 
-from sqlalchemy import JSON, ForeignKey, String, Text
+from sqlalchemy import JSON, DateTime, ForeignKey, String, Text
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -12,7 +12,8 @@ def now() -> datetime:
 
 
 class Base(DeclarativeBase):
-    pass
+    # Without the time zone, PostgreSQL would save the hour of whatever zone its server uses.
+    type_annotation_map = {datetime: DateTime(timezone=True)}
 
 
 class OrderStatus(StrEnum):

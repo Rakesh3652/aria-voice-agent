@@ -15,18 +15,15 @@ from sqlalchemy import select
 
 from aria.agent import AGENT_NAME
 from aria.db import make_engine, make_session_factory
-from aria.models import Base, Call, Handoff, Order, ToolEvent, TranscriptLine
+from aria.models import Call, Handoff, Order, ToolEvent, TranscriptLine
 from aria.notes import split_notes
-from aria.seed import reset_orders
+from aria.seed import prepare, reset_orders
 from aria.settings import VoiceSettings, load_settings, reset_settings, save_settings
 
 app = FastAPI(title="Aria")
 engine = make_engine()
-Base.metadata.create_all(engine)
+prepare(engine)
 db_factory = make_session_factory(engine)
-with db_factory() as _db:
-    if _db.scalar(select(Order).limit(1)) is None:
-        reset_orders(_db)
 
 
 @app.post("/api/calls")

@@ -8,8 +8,8 @@ from livekit.agents import AgentSession, llm
 from sqlalchemy import select
 
 from aria import agent
-from aria.db import make_engine, make_session_factory
-from aria.models import Base, Call, Handoff, Order, TranscriptLine
+from aria.db import make_session_factory
+from aria.models import Call, Handoff, Order, TranscriptLine
 from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE
 from aria.seed import reset_orders
 from aria.settings import VoiceSettings, save_settings
@@ -40,11 +40,7 @@ class _Stream(llm.LLMStream):
 
 
 @pytest.fixture
-def factory(tmp_path):
-    # A real file, as in the app. An in-memory database shares one connection between
-    # threads, and transcript lines were lost when a tool ran at the same moment.
-    engine = make_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
-    Base.metadata.create_all(engine)
+def factory(engine):
     factory = make_session_factory(engine)
     with factory() as db:
         reset_orders(db)
@@ -70,7 +66,6 @@ def hold_call(factory, steps, customer_says, until_ended=False, silence=None):
     asyncio.run(call())
     with factory() as db:
         lines = db.scalars(select(TranscriptLine).order_by(TranscriptLine.id)).all()
-    factory.kw["bind"].dispose()  # Windows cannot delete the file while it is open
     return [(line.speaker, line.text) for line in lines]
 
 

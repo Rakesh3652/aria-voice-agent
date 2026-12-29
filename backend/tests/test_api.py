@@ -3,12 +3,10 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from fastapi.testclient import TestClient
 from livekit import api as livekit
-from sqlalchemy import create_engine
-from sqlalchemy.pool import StaticPool
 
 from aria import api
 from aria.db import make_session_factory
-from aria.models import Base, Call, Order, ToolEvent, TranscriptLine, now
+from aria.models import Call, Order, ToolEvent, TranscriptLine, now
 from aria.seed import reset_orders
 from aria.settings import VOICES
 from aria.tools import CallState, transfer_to_human
@@ -17,10 +15,7 @@ SECRET = "test-secret-that-is-long-enough-32"
 
 
 @pytest.fixture
-def client(monkeypatch):
-    engine = create_engine("sqlite://", poolclass=StaticPool,
-                           connect_args={"check_same_thread": False})
-    Base.metadata.create_all(engine)
+def client(engine, monkeypatch):
     factory = make_session_factory(engine)
     with factory() as db:
         reset_orders(db)
