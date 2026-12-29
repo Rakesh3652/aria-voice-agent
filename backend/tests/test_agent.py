@@ -121,3 +121,8 @@ def test_silence_gets_one_check_in_then_a_goodbye(factory, monkeypatch):
     monkeypatch.setattr(agent, "SILENCE_SECONDS", 0.3)
     lines = hold_call(factory, [], [], until_ended=True, silence=0.3)
     assert lines == [("aria", CHECK_IN["en"]), ("aria", SILENT_GOODBYE["en"])]
+
+
+def test_response_time_includes_the_pause_the_customer_waits_through():
+    assert agent.response_time({"e2e_latency": 0.63}) == 1030
+    assert agent.response_time({}) is None  # the greeting answers nobody

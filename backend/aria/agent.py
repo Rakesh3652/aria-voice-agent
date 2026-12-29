@@ -5,7 +5,8 @@ Run `python -m aria.agent dev` to wait for calls.
 
 import asyncio
 import logging
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 
 from livekit.agents import (
     Agent, AgentServer, AgentSession, ChatContext, JobContext, RunContext, cli, function_tool, inference,
@@ -29,6 +30,7 @@ log = logging.getLogger("aria")
 
 AGENT_NAME = "aria"
 SILENCE_SECONDS = 8.0
+PAUSE_MS = 400  # this much quiet means the customer has finished
 
 
 def customer_lines(chat_ctx: ChatContext) -> list[str]:
@@ -142,16 +144,23 @@ class Aria(Agent):
         context.session.shutdown()
 
 
-def save_line(db_factory: sessionmaker[Session], call_pk: int, speaker: str, text: str,
-              response_ms: int | None = None) -> None:
-    with db_factory() as db:
-        db.add(TranscriptLine(call_pk=call_pk, speaker=speaker, text=text, response_ms=response_ms))
-        db.commit()
+def response_time(timing: dict) -> int | None:
+    """Milliseconds from the customer's last word to Aria's voice.
+
+    LiveKit starts its clock when Sarvam reports the end of speech, and Sarvam reports it only
+    after the pause. The customer waits through that pause too, so it is added back.
+    """
+    latency = timing.get("e2e_latency")
+    return None if latency is None else round(latency * 1000) + PAUSE_MS
 
 
-def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker[Session]) -> None:
+def watch_call(
+    session: AgentSession, state: CallState, db_factory: sessionmaker[Session],
+    show_response_time: Callable[[int], Awaitable] | None = None,
+) -> None:
     """Save each line, and handle silence and errors."""
     silence: asyncio.Task | None = None
+    sending: set[asyncio.Task] = set()  # asyncio may drop a task that nothing refers to
 
     @session.on("conversation_item_added")
     def on_item(event) -> None:
@@ -160,11 +169,20 @@ def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker
         if not text or getattr(item, "role", None) not in ("user", "assistant"):
             return
         timing = item.metrics or {}
-        latency = timing.get("e2e_latency")
         log.info("timing %s", {k: round(v, 2) for k, v in timing.items()
                                if k.endswith(("delay", "latency", "ttft", "ttfb", "ttfs"))})
-        save_line(db_factory, state.call_pk, "customer" if item.role == "user" else "aria", text,
-                  round(latency * 1000) if latency else None)
+        waited = response_time(timing)
+        # Saved when a line ends, but stamped with the moment it began.
+        began = datetime.fromtimestamp(timing.get("started_speaking_at") or item.created_at, UTC)
+        with db_factory() as db:
+            db.add(TranscriptLine(
+                call_pk=state.call_pk, speaker="customer" if item.role == "user" else "aria",
+                text=text, at=began, response_ms=waited))
+            db.commit()
+        if waited and show_response_time:
+            task = asyncio.create_task(show_response_time(waited))
+            sending.add(task)
+            task.add_done_callback(sending.discard)
 
     async def handle_silence() -> None:
         aria = session.current_agent
@@ -206,7 +224,7 @@ async def answer_call(ctx: JobContext) -> None:
     session = AgentSession(
         stt=sarvam.STTRealtime(
             model="saaras:v4", language="auto", mode="codemix", stream_type="fast",
-            vad_min_silence_ms=400,
+            vad_min_silence_ms=PAUSE_MS,
             # Do not add "ORD": it made "order one zero three" come back as just "ORD".
             keyterms=["Aria", "Aura Skincare", "Vitamin C Serum", "Rose Toner"],
         ),
@@ -226,7 +244,8 @@ async def answer_call(ctx: JobContext) -> None:
         tts_text_transforms=["filter_markdown", "filter_emoji", speakable],
         user_away_timeout=SILENCE_SECONDS,
     )
-    watch_call(session, state, db_factory)
+    watch_call(session, state, db_factory, lambda ms: ctx.room.local_participant.send_text(
+        str(ms), topic="aria.response_time"))
 
     async def finish() -> None:
         with db_factory() as db:
