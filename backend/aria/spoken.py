@@ -24,6 +24,7 @@ TENS = {
 }
 HUNDRED = {"hundred", "sau", "सौ"}
 REPEAT = {"double": 2, "triple": 3}
+NUMBER_WORDS = {*UNITS, *TEENS, *TENS, *HUNDRED, *REPEAT}
 # Words that may sit around a number without changing it.
 FILLER = {
     "ord", "order", "number", "no", "id", "is", "my", "the", "and", "it", "its", "hash",
@@ -77,6 +78,27 @@ def parse_last4(text: str) -> str | None:
     return digits if digits and len(digits) == 4 else None
 
 
+def write_numbers(line: str) -> str:
+    """'order one zero three, digits एक एक सात सात' -> 'order 103 digits 1177'."""
+    out, number = [], []
+
+    def finish_number() -> None:
+        if number:
+            out.append(to_digits(" ".join(number)) or " ".join(number))
+            number.clear()
+
+    for word in line.split():
+        plain = word.lower().strip(".,?!।/")
+        # "103" is a finished number already, and joining it to the next one would spoil both.
+        if plain in NUMBER_WORDS or (plain.isdigit() and len(plain) == 1):
+            number.append(plain)
+        else:
+            finish_number()
+            out.append(word)
+    finish_number()
+    return " ".join(out)
+
+
 def find_order_details(customer_lines: list[str]) -> tuple[str, str] | None:
     """The order ID and phone digits, when the newest line completes the pair.
 
@@ -85,10 +107,11 @@ def find_order_details(customer_lines: list[str]) -> tuple[str, str] | None:
     """
     if not customer_lines:
         return None
-    found = [ORDER_IN_LINE.findall(customer_lines[-1]), DIGITS_IN_LINE.findall(customer_lines[-1])]
+    lines = [write_numbers(line) for line in customer_lines]
+    found = [ORDER_IN_LINE.findall(lines[-1]), DIGITS_IN_LINE.findall(lines[-1])]
     if not any(found):
         return None
-    everything = " ".join(customer_lines)
+    everything = " ".join(lines)
     orders, digits = ORDER_IN_LINE.findall(everything), DIGITS_IN_LINE.findall(everything)
     return (f"ORD-{orders[-1]}", digits[-1]) if orders and digits else None
 

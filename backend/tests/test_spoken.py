@@ -1,6 +1,6 @@
 import pytest
 
-from aria.spoken import find_order_details, parse_last4, parse_order_id
+from aria.spoken import find_order_details, parse_last4, parse_order_id, write_numbers
 
 
 @pytest.mark.parametrize("said", [
@@ -38,3 +38,17 @@ def test_phone_digits(said, digits):
 ])
 def test_details_the_customer_already_gave(lines, found):
     assert find_order_details(lines) == found
+
+
+@pytest.mark.parametrize("line, written", [
+    ("Cancel order one zero three, digits one one seven seven.", "Cancel order 103 digits 1177"),
+    ("order एक सौ चार return करना है. Last four digits पांच छह शून्य दो.", "order 104 return करना है. Last 4 digits 5602"),
+    ("order 103 1177", "order 103 1177"),  # two finished numbers stay apart
+    ("Where is my parcel?", "Where is my parcel?"),
+])
+def test_numbers_said_as_words(line, written):
+    assert write_numbers(line) == written
+
+
+def test_order_details_said_as_words():
+    assert find_order_details(["मेरा order एक सौ एक कहां है? Last four digits four three two one."]) == ("ORD-101", "4321")
