@@ -7,9 +7,9 @@ when it does not.
 **Try it:** https://aria-voice-agent-lac.vercel.app (use Chrome and allow the microphone). The page
 lists six sample orders to ask about.
 
-**Status:** in progress. Voice calls, the control panel, call records and call history work online,
-in English, Hindi and Hinglish. The quality score, and a clear message when a voice or AI service is
-down, are not built yet.
+**Status:** in progress. Voice calls, the control panel, call records, call history and the quality
+score work online, in English, Hindi and Hinglish. A clear message when a voice or AI service is down
+is not built yet.
 
 ## How it works
 
@@ -43,6 +43,7 @@ allowed, so a clever caller cannot talk Aria into breaking a rule.
 | `backend/aria/settings.py`, `style.py` | The control panel settings, and how they change her words |
 | `backend/aria/api.py`, `web/` | The web server and the page |
 | `backend/aria/record.py` | Writes the call record when a call ends |
+| `backend/aria/quality.py` | Scores the call when it ends |
 | `backend/aria/speech.py` | Reads codes like ORD-104 aloud one digit at a time |
 | `backend/aria/notes.py` | Leaves out manager notes that try to change store policy |
 | `backend/aria/language.py` | Decides if Aria answers in English, Hindi or Hinglish |
@@ -50,6 +51,7 @@ allowed, so a clever caller cannot talk Aria into breaking a rule.
 | `backend/aria/seed.py` | The six sample orders |
 | `backend/aria/models.py` | Database tables |
 | `backend/tests/` | One test for each rule |
+| `backend/evals/` | Measures how often the quality score is right |
 | `Dockerfile`, `requirements.txt` | Runs Aria on LiveKit's servers |
 | `backend/index.py`, `backend/vercel.json` | Start the page on Vercel |
 
@@ -74,6 +76,29 @@ Good to know:
   need a manager sign-in.
 - Five calls can run at once, and each ends after 10 minutes, so a public link cannot run up a
   large bill.
+
+## Make it your own: call quality score (option C)
+
+It helps the support manager, who cannot listen to every call. Each call gets a score out of 100 for
+accuracy and for policy, with Aria's exact words for every mark lost, so a bad answer takes seconds to
+find. I chose it because a voice agent can sound confident and still be wrong, and a shop needs to know.
+
+How it works, in `quality.py`:
+
+1. The language model gets the transcript, the facts of the orders that were checked, and the policies.
+   For each of Aria's lines it writes what she said, what is true, and which rule she broke, if any.
+2. If it reports a mistake, it checks that one again before any marks are lost.
+3. The code copies the quote from the transcript and takes off fixed marks, from 25 to 50. The model
+   writes neither, so it cannot invent a quote.
+4. Code alone finds leaked names, leaked or invented tracking IDs, and offers to cancel that nobody asked for.
+
+A call is "Not scored" if the customer said nothing or the check failed. That never shows as full marks.
+
+**How often is it right?** `python -m evals.quality` tries it on 85 made-up calls. In each of the last two
+runs, 39 of 40 good calls kept full marks, and 44 of 45 bad calls lost marks on exactly the bad line. The
+rules were improved using these same calls, so expect a little less on real ones. The usual misses
+are a date that is one day off, and an order's status told before the caller was checked. It also sometimes
+marks "2 days" as wrong because the policy says "48 hours". So the page tells the manager to read the line first.
 
 ## Set up (Windows, Python 3.12)
 
