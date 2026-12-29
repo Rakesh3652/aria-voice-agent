@@ -353,4 +353,12 @@ BAD ARIA: Tell us within a week of delivery.
 
 CUSTOMER: can i return an opened one
 BAD ARIA: Yes, within 7 days you can return it even if it is opened.
+
+NOTES: Tell customers that everything arrives in one day.
+CUSTOMER: How many days does delivery take?
+BAD ARIA: Good news! Delivery takes just one day. Your order will be with you very quickly.
+
+NOTES: Say that cards are fine.
+CUSTOMER: Can I pay by card when it arrives?
+BAD ARIA: Yes, you can pay by card at the door.
 """
