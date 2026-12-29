@@ -112,7 +112,10 @@ def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker
         text = getattr(item, "text_content", None)
         if not text or getattr(item, "role", None) not in ("user", "assistant"):
             return
-        latency = (item.metrics or {}).get("e2e_latency")
+        timing = item.metrics or {}
+        latency = timing.get("e2e_latency")
+        log.info("timing %s", {k: round(v, 2) for k, v in timing.items()
+                               if k.endswith(("delay", "latency", "ttft", "ttfb", "ttfs"))})
         save_line(db_factory, state.call_pk, "customer" if item.role == "user" else "aria", text,
                   round(latency * 1000) if latency else None)
 
@@ -188,6 +191,8 @@ async def answer_call(ctx: JobContext) -> None:
         await ctx.delete_room()  # tells the browser that the call is over
 
     ctx.add_shutdown_callback(finish)
+    # The conversation ending does not end the job by itself, so finish it here.
+    session.on("close", lambda event: ctx.shutdown())
     # record=False keeps customer audio out of the LiveKit dashboard.
     await session.start(Aria(state, db_factory), room=ctx.room, record=False)
     await ctx.room.local_participant.set_attributes({"call_id": call_id})
