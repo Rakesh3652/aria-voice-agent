@@ -18,6 +18,7 @@ from aria.db import make_engine, make_session_factory
 from aria.language import HOW_TO_REPLY, conversation_language, voice_code
 from aria.models import Base, Call, TranscriptLine, now
 from aria.prompt import CHECK_IN, GREETING, INSTRUCTIONS, SILENT_GOODBYE
+from aria.speech import speakable
 from aria.tools import CallState
 
 log = logging.getLogger("aria")
@@ -184,6 +185,7 @@ async def answer_call(ctx: JobContext) -> None:
             "interruption": {"mode": "vad", "min_duration": 0.4,
                              "resume_false_interruption": True, "false_interruption_timeout": 1.0},
         },
+        tts_text_transforms=["filter_markdown", "filter_emoji", speakable],
         user_away_timeout=SILENCE_SECONDS,
     )
     watch_call(session, state, db_factory)
