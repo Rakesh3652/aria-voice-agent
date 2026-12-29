@@ -4,9 +4,12 @@ Aria answers customer calls for a mock skincare brand, Aura Skincare. She finds
 orders, cancels them when the policy allows it, and passes the call to a person
 when it does not.
 
-**Status:** in progress. Voice calls, the control panel, call records and call
-history work on a laptop, in English, Hindi and Hinglish. The quality score, a clear message
-when a voice or AI service is down, and the online version are not built yet.
+**Try it:** https://aria-voice-agent-lac.vercel.app (use Chrome and allow the microphone). The page
+lists six sample orders to ask about.
+
+**Status:** in progress. Voice calls, the control panel, call records and call history work online,
+in English, Hindi and Hinglish. The quality score, and a clear message when a voice or AI service is
+down, are not built yet.
 
 ## How it works
 
