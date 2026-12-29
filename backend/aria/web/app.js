@@ -1,38 +1,3 @@
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Aria: Aura Skincare support</title>
-<style>
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 720px; margin: 2rem auto; padding: 0 1rem; color: #1d2b26; }
-  button { font: inherit; padding: .6rem 1.2rem; border-radius: 8px; border: 1px solid #1f6f54; background: #1f6f54; color: #fff; cursor: pointer; }
-  button.quiet { background: #fff; color: #1f6f54; }
-  button:disabled { opacity: .45; cursor: default; }
-  #status { font-weight: 600; margin: 1rem 0; }
-  #error { color: #a3261b; }
-  #transcript p { margin: .4rem 0; }
-  #transcript .aria { color: #1f6f54; }
-  #handoff { border: 1px solid #1f6f54; border-radius: 8px; padding: 0 1rem; margin-top: 1rem; }
-  dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; } dt { font-weight: 600; } dd { margin: 0; }
-  table { border-collapse: collapse; width: 100%; font-size: .9rem; }
-  th, td { text-align: left; padding: .35rem .5rem; border-bottom: 1px solid #dde5e1; }
-</style>
-<h1>Talk to Aria</h1>
-<button id="start">Start Call</button>
-<button id="end" class="quiet" disabled>End Call</button>
-<p id="status" role="status">Ready</p>
-<p id="error" role="alert"></p>
-<div id="transcript" aria-live="polite"></div>
-<section id="handoff" hidden>
-  <h2>Passed to a person</h2>
-  <dl><dt>Customer<dd id="h-customer"><dt>Order<dd id="h-order"><dt>Reason<dd id="h-reason"><dt>Summary<dd id="h-summary"></dl>
-  <p><small>This is a demo, so no real person joins the call.</small></p>
-</section>
-<h2>Sample orders</h2>
-<table><thead><tr><th>Order<th>Phone digits<th>Item<th>Status</thead><tbody id="orders"></tbody></table>
-<p><button id="reset" class="quiet">Reset demo data</button></p>
-<script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
-<script>
 const $ = (id) => document.getElementById(id);
 const LABELS = { initializing: "Connecting", idle: "Listening", listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
 const REASONS = { DAMAGED_ITEM: "Damaged item", CUSTOMER_REQUEST: "Customer asked for a person", NOT_COVERED: "Not covered by the policies", VERIFICATION_FAILED: "Could not verify the customer" };
@@ -101,5 +66,65 @@ $("start").onclick = start;
 $("end").onclick = () => room?.disconnect();
 $("reset").onclick = async () => drawOrders(await (await fetch("/api/demo/reset", { method: "POST" })).json());
 loadOrders();
-</script>
-</html>
+
+// Control panel. Every change is saved at once, and Aria reads it before her next reply.
+const form = $("panel");
+let saving = Promise.resolve();
+let typing;
+
+function showLeftOut(notes) {
+  $("left-out").hidden = notes.length === 0;
+  $("left-out").textContent = `Aria won't follow this, because store policy decides it: ${notes.join(" ")}`;
+}
+function fillPanel({ settings, left_out_notes }) {
+  showLeftOut(left_out_notes);
+  for (const [name, value] of Object.entries(settings)) form.elements[name].value = value;
+  showSpeed();
+}
+function readPanel() {
+  const settings = Object.fromEntries(new FormData(form));
+  return { ...settings, speed: Number(settings.speed) };
+}
+function showSpeed() { $("speed-value").textContent = `${Number(form.elements.speed.value).toFixed(2)}x`; }
+
+async function request(url, options) {
+  const response = await fetch(url, options);
+  if (!response.ok) throw new Error("The settings could not be saved. Please try again.");
+  return response.json();
+}
+function save() {
+  clearTimeout(typing);
+  $("saved").textContent = "Saving";
+  // One at a time and in order, so a slow save can never overwrite a newer one.
+  saving = saving.then(async () => {
+    try {
+      const saved = await request("/api/settings", {
+        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readPanel()),
+      });
+      showLeftOut(saved.left_out_notes);
+      $("saved").textContent = room?.state === "connected" ? "Saved. Aria's next reply will use it." : "Saved.";
+    } catch (error) { $("saved").textContent = error.message; }
+  });
+}
+form.addEventListener("change", save);
+form.addEventListener("input", (event) => {
+  if (event.target.name === "speed") showSpeed();
+  if (event.target.name === "custom_instructions") { clearTimeout(typing); typing = setTimeout(save, 800); }
+});
+form.addEventListener("submit", (event) => event.preventDefault());
+$("defaults").onclick = () => {
+  clearTimeout(typing);
+  saving = saving.then(async () => {
+    try { fillPanel(await request("/api/settings/reset", { method: "POST" })); $("saved").textContent = "Back to default settings."; }
+    catch (error) { $("saved").textContent = error.message; }
+  });
+};
+
+const preview = new Audio();
+for (const button of document.querySelectorAll("[data-voice]")) {
+  button.onclick = () => {
+    preview.src = `/voices/${button.dataset.voice}.wav`;
+    preview.play().catch(() => { $("saved").textContent = "The preview could not be played."; });
+  };
+}
+request("/api/settings").then(fillPanel).catch(() => { $("saved").textContent = "The settings could not be loaded. Refresh the page."; });

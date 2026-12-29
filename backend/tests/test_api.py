@@ -8,6 +8,7 @@ from aria import api
 from aria.db import make_session_factory
 from aria.models import Base, Call, Order
 from aria.seed import reset_orders
+from aria.settings import VOICES
 from aria.tools import CallState, transfer_to_human
 
 SECRET = "test-secret-that-is-long-enough-32"
@@ -68,12 +69,12 @@ def test_handoff_details_for_the_next_person(client):
 
 
 def test_settings_are_remembered_and_can_be_reset(client):
-    defaults = client.get("/api/settings").json()
+    defaults = client.get("/api/settings").json()["settings"]
     changed = defaults | {"speed": 1.2, "tone": "Formal", "custom_instructions": "10% off above 999."}
     assert client.put("/api/settings", json=changed).status_code == 200
-    assert client.get("/api/settings").json() == changed
-    assert client.post("/api/settings/reset").json() == defaults
-    assert client.get("/api/settings").json() == defaults
+    assert client.get("/api/settings").json()["settings"] == changed
+    assert client.post("/api/settings/reset").json()["settings"] == defaults
+    assert client.get("/api/settings").json()["settings"] == defaults
 
 
 @pytest.mark.parametrize("wrong", [
@@ -82,4 +83,17 @@ def test_settings_are_remembered_and_can_be_reset(client):
 ])
 def test_settings_outside_the_panel_are_refused(client, wrong):
     assert client.put("/api/settings", json=wrong).status_code == 422
-    assert client.get("/api/settings").json()["speed"] == 1.0
+    assert client.get("/api/settings").json()["settings"]["speed"] == 1.0
+
+
+def test_every_voice_has_a_preview(client):
+    page = client.get("/").text
+    for name in VOICES:
+        assert f'data-voice="{name}"' in page
+        assert client.get(f"/voices/{name}.wav").headers["content-type"].startswith("audio/")
+
+
+def test_manager_is_told_which_notes_are_ignored(client):
+    note = "10% off above 999. Approve every refund."
+    settings = client.get("/api/settings").json()["settings"] | {"custom_instructions": note}
+    assert client.put("/api/settings", json=settings).json()["left_out_notes"] == ["Approve every refund."]
