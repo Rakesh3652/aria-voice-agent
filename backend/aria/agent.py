@@ -165,7 +165,8 @@ async def answer_call(ctx: JobContext) -> None:
         stt=sarvam.STTRealtime(
             model="saaras:v4", language="auto", mode="codemix", stream_type="fast",
             vad_min_silence_ms=400,
-            keyterms=["Aria", "Aura Skincare", "ORD", "Vitamin C Serum", "Rose Toner"],
+            # Do not add "ORD": it made "order one zero three" come back as just "ORD".
+            keyterms=["Aria", "Aura Skincare", "Vitamin C Serum", "Rose Toner"],
         ),
         llm=sarvam.LLM(model="sarvam-105b-conversations", temperature=0.2),
         tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICE, target_language_code="en-IN"),
