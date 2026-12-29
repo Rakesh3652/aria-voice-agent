@@ -75,7 +75,8 @@ class Aria(Agent):
         return await asyncio.to_thread(read)
 
     async def llm_node(self, chat_ctx, tools, model_settings):
-        instructions = how_to_reply(await self._settings(), customer_lines(chat_ctx))
+        name = next(reversed(self.state.verified.values()), None)
+        instructions = how_to_reply(await self._settings(), customer_lines(chat_ctx), name)
         chat_ctx = ChatContext([_tidy(item) for item in chat_ctx.items])
         chat_ctx.add_message(role="system", content=instructions)
         async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):

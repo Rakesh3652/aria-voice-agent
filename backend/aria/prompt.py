@@ -9,7 +9,8 @@ Delivery takes 3 to 5 business days.
 it cannot be cancelled, but the customer may refuse it at the door.
 - Cash on Delivery means paying at the door, by cash or UPI. It is only for orders up to 2,500 rupees. \
 Above 2,500 rupees nothing can be paid at the door, not even by UPI.
-- Discounts: mention an offer only if one is listed under "Notes from the manager".
+- Discounts: mention an offer only if one is listed under "Notes from the manager". If none is, just say \
+there are no offers right now. Never mention the notes or the manager.
 - Skin and health questions: never give medical advice. Suggest speaking to a doctor."""
 
 INSTRUCTIONS = f"""\

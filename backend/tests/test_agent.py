@@ -53,21 +53,20 @@ def factory():
     return factory
 
 
-def hold_call(factory, steps, customer_says, wait=0.0, silence=None, ended=None):
+def hold_call(factory, steps, customer_says, until_ended=False, silence=None):
     async def call():
         state = CallState(call_pk=1)
         async with AgentSession(llm=ScriptedLLM(*steps), user_away_timeout=silence) as session:
+            ended = asyncio.Event()
+            session.on("close", lambda event: ended.set())
             agent.watch_call(session, state, factory)
             aria = agent.Aria(state, factory)
             await session.start(aria)
             for line in customer_says:
                 await aria.on_user_turn_completed(None, None)  # a real call does this by itself
                 await session.run(user_input=line)
-            closed = asyncio.Event()
-            session.on("close", lambda event: closed.set())
-            await asyncio.sleep(wait)
-            if ended is not None:
-                ended.append(closed.is_set())
+            if until_ended:  # fails the test if Aria never hangs up
+                await asyncio.wait_for(ended.wait(), timeout=20)
     asyncio.run(call())
     with factory() as db:
         return [(t.speaker, t.text) for t in db.scalars(select(TranscriptLine).order_by(TranscriptLine.id))]
@@ -101,11 +100,9 @@ def test_model_skipping_the_question_cancels_nothing(factory):
 
 def test_handoff_during_a_call(factory):
     handoff = {"reason": "CUSTOMER_REQUEST", "summary": "Wants a person."}
-    ended = []
     lines = hold_call(factory, [("transfer_to_human", handoff)],
-                      ["I want a human"], wait=0.5, ended=ended)
+                      ["I want a human"], until_ended=True)  # nobody is left waiting on the line
     assert lines[-1] == ("aria", CONNECTING["en"])
-    assert ended == [True]  # nobody is left waiting on the line
     with factory() as db:
         assert db.scalars(select(Handoff)).one().summary == "Wants a person."
 
@@ -114,11 +111,11 @@ def test_fixed_sentences_follow_the_chosen_language(factory, monkeypatch):
     monkeypatch.setattr(agent, "SILENCE_SECONDS", 0.2)
     with factory() as db:
         save_settings(db, VoiceSettings(language="Hindi"))
-    lines = hold_call(factory, [], [], wait=1.5, silence=0.2)
+    lines = hold_call(factory, [], [], until_ended=True, silence=0.2)
     assert lines[0] == ("aria", CHECK_IN["hi"])
 
 
 def test_silence_gets_one_check_in_then_a_goodbye(factory, monkeypatch):
     monkeypatch.setattr(agent, "SILENCE_SECONDS", 0.3)
-    lines = hold_call(factory, [], [], wait=2.5, silence=0.3)
+    lines = hold_call(factory, [], [], until_ended=True, silence=0.3)
     assert lines == [("aria", CHECK_IN["en"]), ("aria", SILENT_GOODBYE["en"])]

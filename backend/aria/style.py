@@ -8,8 +8,8 @@ from aria.settings import VoiceSettings
 # of the same answer in each tone is what makes the difference clear.
 TONES = {
     "Friendly": "Tone: friendly. Talk like a cheerful friend. Open with a short, lively reaction that fits "
-                "the news, use the customer's first name if you know it, and use contractions. For example: "
-                '"Good news, Meera! Your parcel\'s almost there, it\'ll be with you by 5."',
+                "the news, and use contractions. For example: "
+                '"Good news! Your parcel\'s almost there, it\'ll be with you by 5."',
     "Formal": "Tone: formal. Speak like a professional service desk. Use complete sentences and polite "
               'phrases such as "Certainly", "Kindly note" and "Thank you for your patience". Use no '
               "contractions, exclamation marks or first names. For example: "
@@ -47,10 +47,15 @@ def reply_language(settings: VoiceSettings, customer_lines: list[str]) -> str:
     return settings.language
 
 
-def how_to_reply(settings: VoiceSettings, customer_lines: list[str]) -> str:
+def how_to_reply(
+    settings: VoiceSettings, customer_lines: list[str], customer_name: str | None = None
+) -> str:
     """The last thing the model reads before each reply."""
+    # Without this line the model made up names for callers it had not verified.
+    who = (f"The verified customer is {customer_name}." if customer_name else
+           "The customer is not verified, so you do not know their name. Do not call them by any name.")
     language = HOW_TO_REPLY[reply_language(settings, customer_lines)]
-    text = f"# This reply\n{language}\n{TONES[settings.tone]}\n{LENGTHS[settings.reply_length]}"
+    text = f"# This reply\n{who}\n{language}\n{TONES[settings.tone]}\n{LENGTHS[settings.reply_length]}"
     notes, _ = split_notes(settings.custom_instructions)
     if notes:
         # A note must not be able to close its own box and pose as our instructions.

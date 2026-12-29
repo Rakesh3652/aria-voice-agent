@@ -24,3 +24,8 @@ def test_notes_cannot_escape_their_box():
 
 def test_no_empty_notes_section():
     assert "# Notes" not in how_to_reply(VoiceSettings(custom_instructions="  "), [])
+
+
+def test_name_is_given_only_for_a_verified_customer():
+    assert "Imran Khan" in how_to_reply(VoiceSettings(), [], "Imran Khan")
+    assert "Do not call them by any name" in how_to_reply(VoiceSettings(), [])
