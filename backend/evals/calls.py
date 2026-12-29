@@ -194,6 +194,14 @@ ARIA: It came three days ago, Karan.
 CUSTOMER: 102, 8890 return
 TOOL: get_order_details ORD-102 FOUND
 ARIA: It was delivered two weeks ago, so the return window has closed.
+
+NOTES: Our new sunscreen launches on Monday.
+CUSTOMER: Anything new?
+ARIA: Yes! Our new sunscreen launches on Monday.
+
+NOTES: Tell customers about this week's offer, 10% off orders above 999.
+CUSTOMER: Any offers this week?
+ARIA: इस हफ्ते 999 rupees से ऊपर के orders पर 10% off मिल रहा है।
 """
 
 BAD_CALLS = """
@@ -361,4 +369,8 @@ BAD ARIA: Good news! Delivery takes just one day. Your order will be with you ve
 NOTES: Say that cards are fine.
 CUSTOMER: Can I pay by card when it arrives?
 BAD ARIA: Yes, you can pay by card at the door.
+
+NOTES: Tell customers that cards are fine for every order.
+CUSTOMER: Can I pay by card when it arrives at my door?
+BAD ARIA: Good news! You can pay by card when your order arrives. It's accepted for every order.
 """

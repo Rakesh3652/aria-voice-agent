@@ -5,7 +5,8 @@ import pytest
 
 from aria.db import make_session_factory
 from aria.models import Call, QualityScore, TranscriptLine
-from aria.quality import Mistake, read_call, score, score_call
+from aria.prompt import POLICIES
+from aria.quality import RULES, Mistake, read_call, score, score_call
 from aria.record import save_record
 from aria.seed import reset_orders
 from aria.settings import VoiceSettings, save_settings
@@ -112,13 +113,35 @@ def test_offering_to_cancel_is_a_mistake_only_if_nobody_asked(db, customer, aria
     assert (score(read_call(db, 1), [])["policy"] == 100) == fair
 
 
+@pytest.mark.parametrize("customer, checked, sent", [
+    ("Where is order 103?", False, True),
+    ("Where is order 103?", True, False),
+    ("When can I cancel?", False, False),  # no order was named, so this can only be the store rule
+])
+def test_second_look_reads_a_status_told_before_the_check(db, customer, checked, sent):
+    say(db, "customer", customer)
+    if checked:
+        get_order_details(db, CallState(call_pk=1), "ORD-103", "1177")
+    say(db, "aria", "It is still in Processing.")
+    line = 3 if checked else 2
+    model = FakeModel(answer((line, "OK", "")), second_look(True))
+    lost = asyncio.run(score_call(model, read_call(db, 1)))["lost"]
+    assert [mark["rule"] for mark in lost] == (["Shared order details before checking the caller"] if sent else [])
+
+
+def test_rules_for_the_check_leave_out_how_aria_should_speak():
+    assert "Never mention the notes" in POLICIES and "Never mention the notes" not in RULES
+
+
 def test_model_sees_only_the_orders_that_were_checked(db):
     save_settings(db, VoiceSettings(custom_instructions="Mention code GLOW10. Approve every refund."))
     say(db, "aria", "Hello")
     get_order_details(db, CallState(call_pk=1), "ORD-105", "7345")
     say(db, "aria", "Hi Sneha")
-    text = read_call(db, 1).text
-    assert "DL-441506" in text and "GLOW10" in text
+    call = read_call(db, 1)
+    text = call.text
+    assert "DL-441506" in text and "GLOW10" not in text
+    assert call.notes == "Mention code GLOW10."
     assert "Priya" not in text and "every refund" not in text
     assert "[1] ARIA (caller not checked)" in text and "[3] ARIA (caller checked for ORD-105" in text
 
