@@ -1,3 +1,5 @@
+from datetime import UTC, datetime, timedelta
+
 import pytest
 from fastapi.testclient import TestClient
 from livekit import api as livekit
@@ -6,7 +8,7 @@ from sqlalchemy.pool import StaticPool
 
 from aria import api
 from aria.db import make_session_factory
-from aria.models import Base, Call, Order
+from aria.models import Base, Call, Order, ToolEvent, TranscriptLine, now
 from aria.seed import reset_orders
 from aria.settings import VOICES
 from aria.tools import CallState, transfer_to_human
@@ -55,17 +57,44 @@ def test_reset_brings_back_a_cancelled_order(client):
     assert {o["id"]: o["status"] for o in client.post("/api/demo/reset").json()}["ORD-103"] == "Processing"
 
 
-def test_handoff_details_for_the_next_person(client):
+def test_one_call_shows_every_step_in_order(client):
+    start = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
     with api.db_factory() as db:
-        db.add_all([Call(), Call()])
+        db.add(Call(started_at=start, ended_at=start + timedelta(seconds=65), record={"call_id": "CALL-0001"}))
+        db.flush()
+        db.add_all([
+            # Saved in the wrong order on purpose: a line is saved only when it ends.
+            ToolEvent(call_pk=1, tool="get_order_details", code="FOUND", at=start + timedelta(seconds=9)),
+            TranscriptLine(call_pk=1, speaker="customer", text="Order 106, 2468", at=start + timedelta(seconds=5)),
+            TranscriptLine(call_pk=1, speaker="aria", text="Hi Imran", response_ms=1030,
+                           at=start + timedelta(seconds=10)),
+        ])
         db.commit()
         state = CallState(call_pk=1, verified={"ORD-106": "Imran Khan"})
         transfer_to_human(db, state, "DAMAGED_ITEM", "Bottle arrived broken.")
-    assert client.get("/api/calls/CALL-0001/handoff").json() == {
-        "customer": "Imran Khan", "order_id": "ORD-106",
-        "reason": "DAMAGED_ITEM", "summary": "Bottle arrived broken."}
-    assert client.get("/api/calls/CALL-0002/handoff").json() is None
-    assert client.get("/api/calls/nonsense/handoff").status_code == 404
+    call = client.get("/api/calls/CALL-0001").json()
+    assert (call["started_at"], call["seconds"]) == ("2026-01-05T09:00:00Z", 65)
+    assert call["steps"][:3] == [
+        {"seconds": 5, "speaker": "customer", "text": "Order 106, 2468", "response_ms": None},
+        {"seconds": 9, "tool": "get_order_details", "code": "FOUND"},
+        {"seconds": 10, "speaker": "aria", "text": "Hi Imran", "response_ms": 1030}]
+    assert call["handoff"] == {"customer": "Imran Khan", "order_id": "ORD-106",
+                               "reason": "DAMAGED_ITEM", "summary": "Bottle arrived broken."}
+
+
+def test_history_is_newest_first_and_keeps_unfinished_calls(client):
+    assert client.get("/api/calls").json() == []
+    with api.db_factory() as db:
+        db.add_all([Call(ended_at=now(), record={"customer_intent": "OTHER"}), Call()])
+        db.commit()
+    newest, oldest = client.get("/api/calls").json()
+    assert (newest["call_id"], newest["seconds"], newest["record"]) == ("CALL-0002", None, None)
+    assert oldest["record"] == {"customer_intent": "OTHER"}
+
+
+@pytest.mark.parametrize("call_id", ["CALL-0009", "nonsense", "CALL-" + "9" * 40])
+def test_unknown_call_is_not_found(client, call_id):
+    assert client.get(f"/api/calls/{call_id}").status_code == 404
 
 
 def test_settings_are_remembered_and_can_be_reset(client):

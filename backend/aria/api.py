@@ -5,7 +5,7 @@ Run `python -m uvicorn aria.api:app`, then open http://localhost:8000.
 
 import os
 import uuid
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from aria.agent import AGENT_NAME
 from aria.db import make_engine, make_session_factory
-from aria.models import Base, Handoff, Order
+from aria.models import Base, Call, Handoff, Order, ToolEvent, TranscriptLine
 from aria.notes import split_notes
 from aria.seed import reset_orders
 from aria.settings import VoiceSettings, load_settings, reset_settings, save_settings
@@ -47,19 +47,51 @@ def start_call() -> dict:
     return {"url": os.environ["LIVEKIT_URL"], "token": token}
 
 
-@app.get("/api/calls/{call_id}/handoff")
-def get_handoff(call_id: str) -> dict | None:
-    """What the person taking over needs, or null when the call was not handed off."""
-    number = call_id.removeprefix("CALL-")
-    if not number.isdecimal():
-        raise HTTPException(404, "There is no such call.")
+@app.get("/api/calls")
+def list_calls() -> list[dict]:
+    """The call history, newest first. "record" is null until a call has been written up."""
     with db_factory() as db:
-        handoff = db.scalar(select(Handoff).where(Handoff.call_pk == int(number))
+        return [_call_times(call) | {"record": call.record}
+                for call in db.scalars(select(Call).order_by(Call.id.desc()))]
+
+
+@app.get("/api/calls/{call_id}")
+def read_call(call_id: str) -> dict:
+    number = call_id.removeprefix("CALL-")
+    # The size limit keeps a huge number from reaching the database, which would refuse it.
+    call_pk = int(number) if number.isdecimal() and len(number) < 10 else 0
+    with db_factory() as db:
+        call = db.get(Call, call_pk)
+        if call is None:
+            raise HTTPException(404, "There is no such call.")
+        lines = db.scalars(select(TranscriptLine).where(TranscriptLine.call_pk == call.id))
+        events = db.scalars(select(ToolEvent).where(ToolEvent.call_pk == call.id))
+        handoff = db.scalar(select(Handoff).where(Handoff.call_pk == call.id)
                             .order_by(Handoff.id.desc()).limit(1))
-        if handoff is None:
-            return None
-        return {"customer": handoff.customer_name, "order_id": handoff.order_id,
-                "reason": handoff.reason, "summary": handoff.summary}
+        steps = [{"at": _utc(line.at), "speaker": line.speaker, "text": line.text,
+                  "response_ms": line.response_ms} for line in lines]
+        steps += [{"at": _utc(e.at), "tool": e.tool, "code": e.code} for e in events]
+        steps.sort(key=lambda step: step["at"])
+        for step in steps:
+            step["seconds"] = max(0, round((step.pop("at") - _utc(call.started_at)).total_seconds()))
+        return _call_times(call) | {
+            "record": call.record,
+            "steps": steps,
+            "handoff": handoff and {
+                "customer": handoff.customer_name, "order_id": handoff.order_id,
+                "reason": handoff.reason, "summary": handoff.summary},
+        }
+
+
+def _utc(moment: datetime) -> datetime:
+    """SQLite forgets the time zone, and the browser would then show the wrong hour."""
+    return moment if moment.tzinfo else moment.replace(tzinfo=UTC)
+
+
+def _call_times(call: Call) -> dict:
+    ended = call.ended_at and _utc(call.ended_at)
+    return {"call_id": call.call_id, "started_at": _utc(call.started_at),
+            "seconds": ended and round((ended - _utc(call.started_at)).total_seconds())}
 
 
 def _for_panel(settings: VoiceSettings) -> dict:
