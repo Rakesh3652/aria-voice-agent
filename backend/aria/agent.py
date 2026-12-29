@@ -15,30 +15,24 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aria import tools
 from aria.db import make_engine, make_session_factory
-from aria.language import conversation_language, voice_code
+from aria.language import voice_code
 from aria.models import Base, Call, TranscriptLine, now
 from aria.prompt import (
-    CHECK_IN, CONNECTING, GREETING, INSTRUCTIONS, KEEP_PHOTOS, SILENT_GOODBYE,
+    CHECK_IN, CONNECTING, CONNECTING_DAMAGED, GREETING, INSTRUCTIONS, SILENT_GOODBYE,
 )
-from aria.settings import VoiceSettings, load_settings
+from aria.settings import VOICES, VoiceSettings, load_settings
 from aria.speech import speakable
-from aria.style import how_to_reply
+from aria.style import how_to_reply, reply_language
 from aria.tools import CallState
 
 log = logging.getLogger("aria")
 
 AGENT_NAME = "aria"
-VOICE = "simran_enhi_customer"  # recorded for mixed Hindi and English support calls
 SILENCE_SECONDS = 8.0
 
 
 def customer_lines(chat_ctx: ChatContext) -> list[str]:
     return [m.text_content or "" for m in chat_ctx.messages() if m.role == "user"]
-
-
-def short_code(lines: list[str]) -> str:
-    """Which version of a fixed sentence to say: 'en' or 'hi'."""
-    return "en" if conversation_language(lines) == "English" else "hi"
 
 
 class Aria(Agent):
@@ -60,6 +54,11 @@ class Aria(Agent):
         # cancel_order uses this to check that the customer really spoke after being asked.
         self.state.user_turn += 1
 
+    async def say(self, versions: dict[str, str], **options) -> None:
+        """Say a fixed sentence in the language Aria is using now."""
+        language = reply_language(await self._settings(), customer_lines(self.session.history))
+        await self.session.say(versions["en" if language == "English" else "hi"], **options)
+
     async def _settings(self) -> VoiceSettings:
         """Read again for every reply, so a change in the panel works in the middle of a call."""
         def read() -> VoiceSettings:
@@ -73,6 +72,16 @@ class Aria(Agent):
         chat_ctx.add_message(role="system", content=instructions)
         async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
             yield chunk
+
+    async def tts_node(self, text, model_settings):
+        # The voice service takes these with each reply, so all of them can change mid-call.
+        settings = await self._settings()
+        language = reply_language(settings, customer_lines(self.session.history))
+        self.session.tts.update_options(
+            pace=settings.speed, speaker=VOICES[settings.voice],
+            target_language_code=voice_code(language))
+        async for frame in Agent.default.tts_node(self, text, model_settings):
+            yield frame
 
     @function_tool
     async def get_order_details(self, order_id: str, phone_last4: str) -> dict:
@@ -109,15 +118,13 @@ class Aria(Agent):
             tools.transfer_to_human, reason=reason, summary=summary, order_id=order_id or None)
         damaged = result["handoff"]["reason"] == "DAMAGED_ITEM"
         context.speech_handle.add_done_callback(
-            lambda _: asyncio.create_task(self._say_connecting_and_end(context.session, damaged)))
+            lambda _: asyncio.create_task(self._say_connecting_and_end(damaged)))
         # Returning nothing means the model adds no words of its own.
 
-    async def _say_connecting_and_end(self, session: AgentSession, damaged: bool) -> None:
+    async def _say_connecting_and_end(self, damaged: bool) -> None:
         """The handoff is simulated, so nobody joins this call. End it instead of holding."""
-        language = short_code(customer_lines(session.history))
-        line = CONNECTING[language] + (KEEP_PHOTOS[language] if damaged else "")
-        await session.say(line, allow_interruptions=False)
-        session.shutdown()
+        await self.say(CONNECTING_DAMAGED if damaged else CONNECTING, allow_interruptions=False)
+        self.session.shutdown()
 
     @function_tool
     async def end_call(self, context: RunContext) -> None:
@@ -134,9 +141,8 @@ def save_line(db_factory: sessionmaker[Session], call_pk: int, speaker: str, tex
 
 
 def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker[Session]) -> None:
-    """Save each line, keep the voice in the right language, and handle silence and errors."""
+    """Save each line, and handle silence and errors."""
     silence: asyncio.Task | None = None
-    heard: list[str] = []
 
     @session.on("conversation_item_added")
     def on_item(event) -> None:
@@ -151,19 +157,11 @@ def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker
         save_line(db_factory, state.call_pk, "customer" if item.role == "user" else "aria", text,
                   round(latency * 1000) if latency else None)
 
-    @session.on("user_input_transcribed")
-    def on_heard(event) -> None:
-        if event.is_final and event.transcript.strip():
-            heard.append(event.transcript)
-            if isinstance(session.tts, sarvam.TTS):
-                session.tts.update_options(
-                    target_language_code=voice_code(conversation_language(heard)))
-
     async def handle_silence() -> None:
-        language = short_code(heard)
-        await session.say(CHECK_IN[language])
+        aria = session.current_agent
+        await aria.say(CHECK_IN)
         await asyncio.sleep(SILENCE_SECONDS)
-        await session.say(SILENT_GOODBYE[language], allow_interruptions=False)
+        await aria.say(SILENT_GOODBYE, allow_interruptions=False)
         session.shutdown()
 
     @session.on("user_state_changed")
@@ -204,7 +202,7 @@ async def answer_call(ctx: JobContext) -> None:
             keyterms=["Aria", "Aura Skincare", "Vitamin C Serum", "Rose Toner"],
         ),
         llm=sarvam.LLM(model="sarvam-105b-conversations", temperature=0.2),
-        tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICE, target_language_code="en-IN"),
+        tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICES["Simran"]),
         # Sarvam decides when the customer has finished. This detector runs on our side and
         # only notices that they started, so Aria can stop talking without waiting for text.
         vad=inference.VAD(),
@@ -231,9 +229,10 @@ async def answer_call(ctx: JobContext) -> None:
     # The conversation ending does not end the job by itself, so finish it here.
     session.on("close", lambda event: ctx.shutdown())
     # record=False keeps customer audio out of the LiveKit dashboard.
-    await session.start(Aria(state, db_factory), room=ctx.room, record=False)
+    aria = Aria(state, db_factory)
+    await session.start(aria, room=ctx.room, record=False)
     await ctx.room.local_participant.set_attributes({"call_id": call_id})
-    await session.say(GREETING)
+    await aria.say(GREETING)
 
 
 if __name__ == "__main__":

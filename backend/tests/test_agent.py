@@ -13,6 +13,7 @@ from aria.db import make_session_factory
 from aria.models import Base, Call, Handoff, Order, TranscriptLine
 from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE
 from aria.seed import reset_orders
+from aria.settings import VoiceSettings, save_settings
 from aria.tools import CallState
 
 
@@ -107,6 +108,14 @@ def test_handoff_during_a_call(factory):
     assert ended == [True]  # nobody is left waiting on the line
     with factory() as db:
         assert db.scalars(select(Handoff)).one().summary == "Wants a person."
+
+
+def test_fixed_sentences_follow_the_chosen_language(factory, monkeypatch):
+    monkeypatch.setattr(agent, "SILENCE_SECONDS", 0.2)
+    with factory() as db:
+        save_settings(db, VoiceSettings(language="Hindi"))
+    lines = hold_call(factory, [], [], wait=1.5, silence=0.2)
+    assert lines[0] == ("aria", CHECK_IN["hi"])
 
 
 def test_silence_gets_one_check_in_then_a_goodbye(factory, monkeypatch):

@@ -53,15 +53,18 @@ other ways to pay.
 # Aura Skincare policies
 {POLICIES}"""
 
-GREETING = "Hi, this is Aria from Aura Skincare. How can I help you today?"
+GREETING = {
+    "en": "Hi, this is Aria from Aura Skincare. How can I help you today?",
+    "hi": "नमस्ते, मैं Aura Skincare से Aria बोल रही हूँ। मैं आपकी क्या मदद कर सकती हूँ?",
+}
 CHECK_IN = {"en": "Are you still there?", "hi": "क्या आप अभी भी line पर हैं?"}
 CONNECTING = {
     "en": "I'm connecting you to a person now. They will have all the details, so you won't need to repeat anything.",
     "hi": "मैं आपको अभी हमारे support person से connect कर रही हूँ। उनके पास सारी details होंगी, आपको कुछ दोहराना नहीं पड़ेगा।",
 }
-KEEP_PHOTOS = {
-    "en": " Please keep the photos of the item ready.",
-    "hi": " कृपया item की photos तैयार रखें।",
+CONNECTING_DAMAGED = {
+    "en": CONNECTING["en"] + " Please keep the photos of the item ready.",
+    "hi": CONNECTING["hi"] + " कृपया item की photos तैयार रखें।",
 }
 SILENT_GOODBYE = {
     "en": "I can't hear you, so I'll end the call now. Please call again any time. Goodbye!",
