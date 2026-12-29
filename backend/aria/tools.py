@@ -119,7 +119,7 @@ def transfer_to_human(
         customer_verified=name is not None, reason=clean_reason, summary=summary.strip(),
     ))
     return _result(db, state, "transfer_to_human", True, "HANDED_OFF",
-                   "Tell the customer you are connecting them to a person, then stop.",
+                   "The customer is told they are being connected.",
                    handoff={"order_id": parsed_id, "customer_name": name,
                             "customer_verified": name is not None,
                             "reason": clean_reason, "summary": summary.strip()})

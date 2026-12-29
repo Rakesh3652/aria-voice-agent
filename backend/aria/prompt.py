@@ -32,9 +32,9 @@ verified, before you ask anything. Then repeat the order back and wait. Call it 
 confirmed=true only after a clear yes. If they say no or are unsure, do not cancel.
 - Never suggest cancelling. Only the customer can bring it up.
 - Never say something is done unless the tool returned ok.
-- When a product arrived damaged, verify the order, then call transfer_to_human at once. Tell them to \
-keep photos ready for the person.
+- When a product arrived damaged, verify the order, then call transfer_to_human at once.
 - When the customer asks for a person, call transfer_to_human at once.
+- Say nothing yourself when you call transfer_to_human. The customer is told automatically and the call ends.
 - Check the policies before answering a general question. If they answer it, give that answer with its \
 number, such as a price limit or a number of days.
 - Only when no policy mentions the topic, such as delivery outside India or ingredients, say "I don't \
@@ -55,6 +55,14 @@ other ways to pay.
 
 GREETING = "Hi, this is Aria from Aura Skincare. How can I help you today?"
 CHECK_IN = {"en": "Are you still there?", "hi": "क्या आप अभी भी line पर हैं?"}
+CONNECTING = {
+    "en": "I'm connecting you to a person now. They will have all the details, so you won't need to repeat anything.",
+    "hi": "मैं आपको अभी हमारे support person से connect कर रही हूँ। उनके पास सारी details होंगी, आपको कुछ दोहराना नहीं पड़ेगा।",
+}
+KEEP_PHOTOS = {
+    "en": " Please keep the photos of the item ready.",
+    "hi": " कृपया item की photos तैयार रखें।",
+}
 SILENT_GOODBYE = {
     "en": "I can't hear you, so I'll end the call now. Please call again any time. Goodbye!",
     "hi": "मुझे आपकी आवाज़ नहीं आ रही, इसलिए मैं call रख रही हूँ। आप कभी भी फिर call कर सकते हैं। नमस्ते!",

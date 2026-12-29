@@ -6,8 +6,9 @@ from sqlalchemy.pool import StaticPool
 
 from aria import api
 from aria.db import make_session_factory
-from aria.models import Base, Order
+from aria.models import Base, Call, Order
 from aria.seed import reset_orders
+from aria.tools import CallState, transfer_to_human
 
 SECRET = "test-secret-that-is-long-enough-32"
 
@@ -51,3 +52,16 @@ def test_reset_brings_back_a_cancelled_order(client):
         db.commit()
     assert {o["id"]: o["status"] for o in client.get("/api/orders").json()}["ORD-103"] == "Cancelled"
     assert {o["id"]: o["status"] for o in client.post("/api/demo/reset").json()}["ORD-103"] == "Processing"
+
+
+def test_handoff_details_for_the_next_person(client):
+    with api.db_factory() as db:
+        db.add_all([Call(), Call()])
+        db.commit()
+        state = CallState(call_pk=1, verified={"ORD-106": "Imran Khan"})
+        transfer_to_human(db, state, "DAMAGED_ITEM", "Bottle arrived broken.")
+    assert client.get("/api/calls/CALL-0001/handoff").json() == {
+        "customer": "Imran Khan", "order_id": "ORD-106",
+        "reason": "DAMAGED_ITEM", "summary": "Bottle arrived broken."}
+    assert client.get("/api/calls/CALL-0002/handoff").json() is None
+    assert client.get("/api/calls/nonsense/handoff").status_code == 404

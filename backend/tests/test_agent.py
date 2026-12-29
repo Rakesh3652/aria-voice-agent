@@ -11,7 +11,7 @@ from sqlalchemy.pool import StaticPool
 from aria import agent
 from aria.db import make_session_factory
 from aria.models import Base, Call, Handoff, Order, TranscriptLine
-from aria.prompt import CHECK_IN, SILENT_GOODBYE
+from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE
 from aria.seed import reset_orders
 from aria.tools import CallState
 
@@ -52,7 +52,7 @@ def factory():
     return factory
 
 
-def hold_call(factory, steps, customer_says, wait=0.0, silence=None):
+def hold_call(factory, steps, customer_says, wait=0.0, silence=None, ended=None):
     async def call():
         state = CallState(call_pk=1)
         async with AgentSession(llm=ScriptedLLM(*steps), user_away_timeout=silence) as session:
@@ -62,7 +62,11 @@ def hold_call(factory, steps, customer_says, wait=0.0, silence=None):
             for line in customer_says:
                 await aria.on_user_turn_completed(None, None)  # a real call does this by itself
                 await session.run(user_input=line)
+            closed = asyncio.Event()
+            session.on("close", lambda event: closed.set())
             await asyncio.sleep(wait)
+            if ended is not None:
+                ended.append(closed.is_set())
     asyncio.run(call())
     with factory() as db:
         return [(t.speaker, t.text) for t in db.scalars(select(TranscriptLine).order_by(TranscriptLine.id))]
@@ -96,7 +100,11 @@ def test_model_skipping_the_question_cancels_nothing(factory):
 
 def test_handoff_during_a_call(factory):
     handoff = {"reason": "CUSTOMER_REQUEST", "summary": "Wants a person."}
-    hold_call(factory, [("transfer_to_human", handoff), "Connecting you."], ["I want a human"])
+    ended = []
+    lines = hold_call(factory, [("transfer_to_human", handoff)],
+                      ["I want a human"], wait=0.5, ended=ended)
+    assert lines[-1] == ("aria", CONNECTING["en"])
+    assert ended == [True]  # nobody is left waiting on the line
     with factory() as db:
         assert db.scalars(select(Handoff)).one().summary == "Wants a person."
 

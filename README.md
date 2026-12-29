@@ -37,6 +37,7 @@ allowed, so a clever caller cannot talk Aria into breaking a rule.
 | `backend/aria/agent.py` | The live call: listening, speaking, silence, transcript |
 | `backend/aria/prompt.py` | Aria's instructions and the store policies |
 | `backend/aria/api.py`, `call.html` | The web server and the call page |
+| `backend/aria/speech.py` | Reads codes like ORD-104 aloud one digit at a time |
 | `backend/aria/language.py` | Decides if Aria answers in English, Hindi or Hinglish |
 | `backend/aria/spoken.py` | Turns "ek sau teen" or "one oh three" into `ORD-103` |
 | `backend/aria/seed.py` | The six sample orders |

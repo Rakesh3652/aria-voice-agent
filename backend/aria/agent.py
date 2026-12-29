@@ -8,7 +8,7 @@ import logging
 from collections.abc import Callable
 
 from livekit.agents import (
-    Agent, AgentServer, AgentSession, JobContext, RunContext, cli, function_tool, inference,
+    Agent, AgentServer, AgentSession, ChatContext, JobContext, RunContext, cli, function_tool, inference,
 )
 from livekit.plugins import sarvam
 from sqlalchemy.orm import Session, sessionmaker
@@ -17,7 +17,9 @@ from aria import tools
 from aria.db import make_engine, make_session_factory
 from aria.language import HOW_TO_REPLY, conversation_language, voice_code
 from aria.models import Base, Call, TranscriptLine, now
-from aria.prompt import CHECK_IN, GREETING, INSTRUCTIONS, SILENT_GOODBYE
+from aria.prompt import (
+    CHECK_IN, CONNECTING, GREETING, INSTRUCTIONS, KEEP_PHOTOS, SILENT_GOODBYE,
+)
 from aria.speech import speakable
 from aria.tools import CallState
 
@@ -26,6 +28,15 @@ log = logging.getLogger("aria")
 AGENT_NAME = "aria"
 VOICE = "simran_enhi_customer"  # recorded for mixed Hindi and English support calls
 SILENCE_SECONDS = 8.0
+
+
+def customer_lines(chat_ctx: ChatContext) -> list[str]:
+    return [m.text_content or "" for m in chat_ctx.messages() if m.role == "user"]
+
+
+def short_code(lines: list[str]) -> str:
+    """Which version of a fixed sentence to say: 'en' or 'hi'."""
+    return "en" if conversation_language(lines) == "English" else "hi"
 
 
 class Aria(Agent):
@@ -49,9 +60,9 @@ class Aria(Agent):
 
     def llm_node(self, chat_ctx, tools, model_settings):
         # The last thing the model reads before every reply, so it carries the most weight.
-        customer_lines = [m.text_content or "" for m in chat_ctx.messages() if m.role == "user"]
+        language = conversation_language(customer_lines(chat_ctx))
         chat_ctx = chat_ctx.copy()
-        chat_ctx.add_message(role="system", content=HOW_TO_REPLY[conversation_language(customer_lines)])
+        chat_ctx.add_message(role="system", content=HOW_TO_REPLY[language])
         return Agent.default.llm_node(self, chat_ctx, tools, model_settings)
 
     @function_tool
@@ -77,7 +88,7 @@ class Aria(Agent):
     @function_tool
     async def transfer_to_human(
         self, context: RunContext, reason: str, summary: str, order_id: str = ""
-    ) -> dict:
+    ) -> None:
         """Pass the call to a person.
 
         Args:
@@ -85,8 +96,19 @@ class Aria(Agent):
             summary: One or two English sentences, so the customer need not repeat anything.
             order_id: The order it is about, or empty.
         """
-        return await self._use(
+        result = await self._use(
             tools.transfer_to_human, reason=reason, summary=summary, order_id=order_id or None)
+        damaged = result["handoff"]["reason"] == "DAMAGED_ITEM"
+        context.speech_handle.add_done_callback(
+            lambda _: asyncio.create_task(self._say_connecting_and_end(context.session, damaged)))
+        # Returning nothing means the model adds no words of its own.
+
+    async def _say_connecting_and_end(self, session: AgentSession, damaged: bool) -> None:
+        """The handoff is simulated, so nobody joins this call. End it instead of holding."""
+        language = short_code(customer_lines(session.history))
+        line = CONNECTING[language] + (KEEP_PHOTOS[language] if damaged else "")
+        await session.say(line, allow_interruptions=False)
+        session.shutdown()
 
     @function_tool
     async def end_call(self, context: RunContext) -> None:
@@ -105,7 +127,7 @@ def save_line(db_factory: sessionmaker[Session], call_pk: int, speaker: str, tex
 def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker[Session]) -> None:
     """Save each line, keep the voice in the right language, and handle silence and errors."""
     silence: asyncio.Task | None = None
-    customer_lines: list[str] = []
+    heard: list[str] = []
 
     @session.on("conversation_item_added")
     def on_item(event) -> None:
@@ -123,13 +145,13 @@ def watch_call(session: AgentSession, state: CallState, db_factory: sessionmaker
     @session.on("user_input_transcribed")
     def on_heard(event) -> None:
         if event.is_final and event.transcript.strip():
-            customer_lines.append(event.transcript)
+            heard.append(event.transcript)
             if isinstance(session.tts, sarvam.TTS):
                 session.tts.update_options(
-                    target_language_code=voice_code(conversation_language(customer_lines)))
+                    target_language_code=voice_code(conversation_language(heard)))
 
     async def handle_silence() -> None:
-        language = "en" if conversation_language(customer_lines) == "English" else "hi"
+        language = short_code(heard)
         await session.say(CHECK_IN[language])
         await asyncio.sleep(SILENCE_SECONDS)
         await session.say(SILENT_GOODBYE[language], allow_interruptions=False)

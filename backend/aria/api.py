@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 from aria.agent import AGENT_NAME
 from aria.db import make_engine, make_session_factory
-from aria.models import Base, Order
+from aria.models import Base, Handoff, Order
 from aria.seed import reset_orders
 
 app = FastAPI(title="Aria")
@@ -48,6 +48,21 @@ def start_call() -> dict:
         .to_jwt()
     )
     return {"url": os.environ["LIVEKIT_URL"], "token": token}
+
+
+@app.get("/api/calls/{call_id}/handoff")
+def get_handoff(call_id: str) -> dict | None:
+    """What the person taking over needs, or null when the call was not handed off."""
+    number = call_id.removeprefix("CALL-")
+    if not number.isdecimal():
+        raise HTTPException(404, "There is no such call.")
+    with db_factory() as db:
+        handoff = db.scalar(select(Handoff).where(Handoff.call_pk == int(number))
+                            .order_by(Handoff.id.desc()).limit(1))
+        if handoff is None:
+            return None
+        return {"customer": handoff.customer_name, "order_id": handoff.order_id,
+                "reason": handoff.reason, "summary": handoff.summary}
 
 
 @app.get("/api/orders")
