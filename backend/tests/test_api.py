@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from livekit import api as livekit
 
 from aria import api
-from aria.db import make_session_factory
+from aria.db import make_engine, make_session_factory
 from aria.models import Call, Order, ToolEvent, TranscriptLine, now
 from aria.seed import reset_orders
 from aria.settings import VOICES
@@ -133,3 +133,13 @@ def test_manager_is_told_which_notes_are_ignored(client):
     note = "10% off above 999. Approve every refund."
     settings = client.get("/api/settings").json()["settings"] | {"custom_instructions": note}
     assert client.put("/api/settings", json=settings).json()["left_out_notes"] == ["Approve every refund."]
+
+
+def test_database_down_gives_a_clear_message_and_the_page_still_opens(client, monkeypatch):
+    engine = make_engine("postgresql://nobody@127.0.0.1:9/none")
+    monkeypatch.setattr(api, "db_factory", make_session_factory(engine))
+    client = TestClient(api.app, raise_server_exceptions=False)
+    for answer in (client.get("/api/orders"), client.post("/api/calls")):
+        assert answer.status_code == 503
+        assert "order database is not answering" in answer.json()["detail"]
+    assert client.get("/").status_code == 200

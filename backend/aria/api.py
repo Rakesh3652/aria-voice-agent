@@ -3,15 +3,18 @@
 Run `python -m uvicorn aria.api:app`, then open http://localhost:8000.
 """
 
+import logging
 import os
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from livekit import api as livekit
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 
 from aria.db import make_engine, make_session_factory
 from aria.models import Call, Handoff, Order, QualityScore, ToolEvent, TranscriptLine, now
@@ -21,10 +24,20 @@ from aria.settings import (
     AGENT_NAME, MAX_CALL_SECONDS, MAX_CALLS_AT_ONCE, VoiceSettings, load_settings, reset_settings, save_settings,
 )
 
+log = logging.getLogger("aria")
 app = FastAPI(title="Aria")
 engine = make_engine()
-prepare(engine)
 db_factory = make_session_factory(engine)
+try:
+    prepare(engine)
+except SQLAlchemyError as error:  # the page must still open, so that it can say what is wrong
+    log.error("The database did not answer: %s", error)
+
+
+@app.exception_handler(SQLAlchemyError)
+def database_down(request: Request, error: SQLAlchemyError) -> JSONResponse:
+    log.error("The database did not answer: %s", error)
+    return JSONResponse({"detail": "The order database is not answering. Please try again in a few minutes."}, 503)
 
 
 @app.post("/api/calls")

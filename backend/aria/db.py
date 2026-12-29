@@ -25,7 +25,7 @@ def make_engine(url: str | None = None) -> Engine:
     url = _with_driver(url)
     # Supabase shares its connections between many clients, so a statement prepared on one
     # may be missing on the next. None turns prepared statements off.
-    options = {"prepare_threshold": None} if url.startswith("postgresql") else {}
+    options = {"prepare_threshold": None, "connect_timeout": 5} if url.startswith("postgresql") else {}
     return create_engine(url, pool_pre_ping=True, connect_args=options)
 
 
