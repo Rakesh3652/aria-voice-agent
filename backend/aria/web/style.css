@@ -15,7 +15,7 @@ h2 { margin: 0; font-size: 1.15rem; }
 h3 { margin: 0 0 .5rem; font-size: 1rem; }
 
 main { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 2rem 2.5rem; max-width: 1120px; margin: 0 auto; padding: 1.5rem; }
-#panel { grid-column: 2; grid-row: 1 / span 2; border-left: 1px solid var(--line); padding-left: 2.5rem; }
+#panel { grid-column: 2; grid-row: 1 / span 4; border-left: 1px solid var(--line); padding-left: 2.5rem; }
 @media (max-width: 860px) {
   main { grid-template-columns: minmax(0, 1fr); }
   #panel { grid-column: 1; grid-row: auto; border-left: 0; padding-left: 0; }
@@ -32,9 +32,22 @@ button:disabled { opacity: .45; cursor: default; }
 .spread { justify-content: space-between; }
 #status { margin: 0 0 0 .4rem; font-weight: 600; }
 #error { margin: .75rem 0; color: var(--error); }
-#transcript { min-height: 12rem; max-height: 55vh; overflow-y: auto; }
+#transcript { max-height: 55vh; overflow-y: auto; }
 #transcript p { margin: .5rem 0; }
 #transcript .aria { color: var(--brand); }
+
+small { color: var(--muted); white-space: nowrap; }
+#record h3 { margin: 1.5rem 0 .5rem; }
+#record #handoff h3 { margin-top: 0; }
+#record-title:focus { outline: 0; }
+#record-summary { margin: .75rem 0 0; }
+#record-steps { max-height: 24rem; margin: 0; padding: 0; overflow-y: auto; list-style: none; }
+#record-steps li { display: grid; grid-template-columns: 3rem 1fr; margin: .5rem 0; }
+#record-steps p { margin: 0; overflow-wrap: anywhere; }
+#record-steps time { color: var(--muted); font-variant-numeric: tabular-nums; }
+#record-steps .aria p { color: var(--brand); }
+#record-steps .tool p { color: var(--muted); font-size: .9rem; }
+#record-json { margin: 0; padding: 1rem; white-space: pre-wrap; overflow-wrap: anywhere; border-radius: 8px; background: var(--tint); font-size: .85rem; }
 
 #handoff { margin-top: 1rem; padding: 1rem; border-radius: 8px; background: var(--tint); }
 dl { display: grid; grid-template-columns: max-content 1fr; gap: .3rem 1rem; margin: 0; }
@@ -57,6 +70,10 @@ textarea { display: block; resize: vertical; }
 #panel > .controls { margin-top: 1.25rem; }
 #saved { margin: 0; flex: 1 1 8rem; }
 
+button.link { padding: 0; border: 0; background: none; color: var(--brand); text-decoration: underline; }
 .scroll { overflow-x: auto; }
+.tall { max-height: 22rem; overflow-y: auto; }
+#calls td { white-space: nowrap; }
+#calls td, thead th { padding-right: 1rem; }
 table { width: 100%; margin-top: .75rem; border-collapse: collapse; font-size: .92rem; }
 th, td { padding: .4rem .6rem .4rem 0; border-bottom: 1px solid var(--line); text-align: left; }

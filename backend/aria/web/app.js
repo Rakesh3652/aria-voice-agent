@@ -1,6 +1,5 @@
 const $ = (id) => document.getElementById(id);
 const LABELS = { initializing: "Connecting", idle: "Listening", listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
-const REASONS = { DAMAGED_ITEM: "Damaged item", CUSTOMER_REQUEST: "Customer asked for a person", NOT_COVERED: "Not covered by the policies", VERIFICATION_FAILED: "Could not verify the customer" };
 let room, callId;
 
 function show(status, error = "") { $("status").textContent = status; $("error").textContent = error; }
@@ -13,20 +12,10 @@ function drawOrders(orders) {
     return row;
   }));
 }
-async function showHandoff() {
-  if (!callId) return;
-  const h = await (await fetch(`/api/calls/${callId}/handoff`)).json();
-  $("handoff").hidden = !h;
-  if (!h) return;
-  $("h-customer").textContent = h.customer ?? "Not verified";
-  $("h-order").textContent = h.order_id ?? "None";
-  $("h-reason").textContent = REASONS[h.reason] ?? h.reason;
-  $("h-summary").textContent = h.summary;
-}
 const loadOrders = async () => drawOrders(await (await fetch("/api/orders")).json());
 
 async function start() {
-  show("Connecting"); inCall(true); $("transcript").replaceChildren(); $("handoff").hidden = true; callId = null;
+  show("Connecting"); inCall(true); $("transcript").replaceChildren(); closeCall(); callId = null;
   try {
     const microphone = await navigator.mediaDevices.getUserMedia({ audio: true });
     microphone.getTracks().forEach((t) => t.stop()); // only checks the permission
@@ -40,7 +29,10 @@ async function start() {
       if (state) show(LABELS[state] ?? state);
       if (changed.call_id) callId = changed.call_id;
     });
-    room.on("disconnected", () => { inCall(false); show("Call ended"); loadOrders(); showHandoff(); });
+    room.on("disconnected", () => {
+      inCall(false); show("Call ended"); loadOrders();
+      if (callId) showCall(callId, { justEnded: true }).then(() => $("transcript").replaceChildren());
+    });
     room.registerTextStreamHandler("lk.transcription", async (reader, from) => {
       const id = "line-" + (reader.info.attributes["lk.segment_id"] ?? reader.info.id);
       let line = $(id);
@@ -53,6 +45,12 @@ async function start() {
       for await (const part of reader) { text += part; line.textContent = who + text; }
       loadOrders();
     });
+    // Sent when Aria finishes a reply, so it belongs to her newest line.
+    room.registerTextStreamHandler("aria.response_time", async (reader) => {
+      const line = [...$("transcript").querySelectorAll(".aria")].at(-1);
+      const ms = Number(await reader.readAll());
+      line?.append(" ", element("small", responseTime(ms)));
+    });
     await room.connect(pass.url, pass.token);
     await room.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
   } catch (error) {
@@ -63,9 +61,11 @@ async function start() {
   }
 }
 $("start").onclick = start;
+$("close-record").onclick = closeCall;
 $("end").onclick = () => room?.disconnect();
 $("reset").onclick = async () => drawOrders(await (await fetch("/api/demo/reset", { method: "POST" })).json());
 loadOrders();
+loadHistory();
 
 // Control panel. Every change is saved at once, and Aria reads it before her next reply.
 const form = $("panel");

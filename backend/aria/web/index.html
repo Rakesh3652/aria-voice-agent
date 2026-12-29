@@ -21,6 +21,15 @@
       </div>
       <p id="error" role="alert"></p>
       <div id="transcript" aria-live="polite"></div>
+    </section>
+
+    <section id="record" aria-labelledby="record-title" hidden>
+      <div class="controls spread">
+        <h2 id="record-title" tabindex="-1"></h2>
+        <button id="close-record" class="quiet small">Close</button>
+      </div>
+      <p id="record-when" class="hint"></p>
+      <p id="record-summary" role="status"></p>
       <section id="handoff" hidden>
         <h3>Passed to a person</h3>
         <dl>
@@ -31,6 +40,11 @@
         </dl>
         <p class="hint">This is a demo, so no real person joins the call.</p>
       </section>
+      <h3>Transcript</h3>
+      <ol id="record-steps"></ol>
+      <p class="hint">Reply times are measured on Aria's side. The customer hears her slightly later.</p>
+      <h3>Call record</h3>
+      <pre id="record-json" tabindex="0"></pre>
     </section>
 
     <form id="panel" aria-labelledby="panel-title">
@@ -102,8 +116,20 @@
         </table>
       </div>
     </section>
+
+    <section aria-labelledby="history-title">
+      <h2 id="history-title">Call history</h2>
+      <p id="history-error" class="hint" role="status"></p>
+      <div id="history" class="scroll tall" hidden>
+        <table>
+          <thead><tr><th>Call</th><th>Started</th><th>Length</th><th>Reason</th><th>Result</th></tr></thead>
+          <tbody id="calls"></tbody>
+        </table>
+      </div>
+    </section>
   </main>
   <script src="https://cdn.jsdelivr.net/npm/livekit-client@2/dist/livekit-client.umd.min.js"></script>
+  <script src="/history.js"></script>
   <script src="/app.js"></script>
 </body>
 </html>
