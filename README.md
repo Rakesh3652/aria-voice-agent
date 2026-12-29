@@ -107,6 +107,14 @@ stay on because she waits for calls: a host that sleeps would leave the first ca
 3. Set `DATABASE_URL`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `SARVAM_API_KEY`.
 4. Use `/api/health` as the health check. It passes only when both the page and Aria are ready.
 
+### Why Railway and not Vercel
+
+- Aria is a program that stays connected to LiveKit and waits for calls. Vercel runs code only
+  when a request comes in, and its free plan stops it after 5 minutes.
+- Railway keeps her running, and holds the page, Aria and the database in one project.
+- The page alone could run on Vercel, but Aria would still need a second host.
+- The cost: Railway's free trial ends after 30 days, or sooner if its $5 credit runs out.
+
 With the host's limits (1 GB, 2 processors) on a laptop, it used about 390 MB while waiting and
 820 MB with five silent calls at once.
 
