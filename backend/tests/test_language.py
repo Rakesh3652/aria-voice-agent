@@ -13,6 +13,7 @@ from aria.language import conversation_language, main_language, separate_numbers
     (["मेरा order कहाँ है?", "Can you tell me in English?"], "English"),
     (["Where is my order?", "अच्छा, cancel कर दो"], "Hinglish"),
     (["Mujhe return ke baare mein bataiye."], "Hinglish"),
+    (["order 105, digits 7345", "isko cancel kar do please"], "Hinglish"),
     (["Kya hai"], "Hindi"),
     (["Where is my order?", "Haan"], "English"),
     (["Do I have to pay the main amount for a kit?"], "English"),

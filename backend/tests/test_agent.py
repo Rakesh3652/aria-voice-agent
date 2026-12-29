@@ -184,3 +184,24 @@ def test_database_failing_in_a_call_ends_it_with_an_apology(factory):
 
     said, shown, _ = broken_call(maybe_broken, [LOOK_UP, "I am not needed"], lambda: broken.append(True))
     assert (said, shown) == ([SORRY["en"]], ["orders"])
+
+
+@pytest.mark.parametrize("line, order", [
+    ("ORD-103 is still in Processing. Would you like me to cancel it?", "ORD-103"),
+    ("क्या मैं ORD-103 cancel कर दूँ?", "ORD-103"),
+    ("I can't cancel ORD-101, it has shipped. Anything else I can help with?", None),
+    ("Would you like to cancel ORD-101 or ORD-103?", None),  # a yes would not say which one
+    ("Would you like me to cancel it?", None),  # she did not say which order
+])
+def test_a_yes_counts_only_after_aria_named_one_order_and_asked(line, order):
+    history = llm.ChatContext.empty()
+    history.add_message(role="assistant", content=line)
+    assert agent.asked_to_cancel(history) == order
+
+
+def test_a_yes_counts_when_aria_asked_in_her_own_words(factory):
+    hold_call(factory,
+              [LOOK_UP, "ORD-103 is in Processing. Shall I cancel it?", cancel(True), "It is cancelled."],
+              ["Can I cancel ORD-103? Digits 1177", "Yes please"])
+    with factory() as db:
+        assert db.get(Order, "ORD-103").status == "Cancelled"

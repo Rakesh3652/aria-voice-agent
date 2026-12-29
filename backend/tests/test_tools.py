@@ -79,6 +79,11 @@ def test_policy_windows(db, state, order_id, can_return, can_report_damage):
     assert order["return_decision"].startswith("YES only if" if can_return else "NO")
 
 
+@pytest.mark.parametrize("order_id, too_late", [("ORD-102", True), ("ORD-104", True), ("ORD-106", False)])
+def test_late_damage_reports_are_all_answered_the_same_way(db, state, order_id, too_late):
+    assert verify(db, state, order_id)["damage_decision"].startswith("NO replacement") is too_late
+
+
 # Cancelling an order
 
 def test_cancel_happy_path(db, state, new_call):
@@ -120,7 +125,7 @@ def test_model_cannot_confirm_for_the_customer(db, state):
 def test_customer_says_no(db, state):
     verify(db, state, "ORD-103")
     cancel_order(db, state, "ORD-103", confirmed=False)
-    state.user_turn += 1
+    state.user_turn += 2  # "no", and later they bring it up again
     # Asking again starts over: the earlier question no longer counts.
     assert cancel_order(db, state, "ORD-103", confirmed=False)["code"] == "CONFIRM_FIRST"
     assert cancel_order(db, state, "ORD-103", confirmed=True)["code"] == "CONFIRM_FIRST"
@@ -134,6 +139,22 @@ def test_order_shipped_while_we_were_talking(db, state):
     db.get(Order, "ORD-103").status = "Shipped"
     db.commit()
     assert cancel_order(db, state, "ORD-103", confirmed=True)["code"] == "TOO_LATE"
+
+
+def test_a_customer_who_just_said_yes_is_not_asked_again(db, state):
+    verify(db, state, "ORD-103")
+    cancel_order(db, state, "ORD-103", confirmed=False)
+    state.user_turn += 1  # "yes", but the model forgets that it had asked
+    assert cancel_order(db, state, "ORD-103", confirmed=False)["code"] == "ALREADY_ASKED"
+    assert cancel_order(db, state, "ORD-103", confirmed=True)["code"] == "CANCELLED"
+
+
+def test_an_old_question_is_asked_again(db, state):
+    verify(db, state, "ORD-103")
+    cancel_order(db, state, "ORD-103", confirmed=False)
+    state.user_turn += 3
+    assert cancel_order(db, state, "ORD-103", confirmed=False)["code"] == "CONFIRM_FIRST"
+    assert cancel_order(db, state, "ORD-103", confirmed=True)["code"] == "CONFIRM_FIRST"
 
 
 def test_cancelling_twice(db, state):

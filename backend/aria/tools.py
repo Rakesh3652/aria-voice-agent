@@ -84,6 +84,11 @@ def cancel_order(db: Session, state: CallState, order_id: str, confirmed: bool) 
     # The yes must come in a later turn than the question. This stops the model from
     # asking and answering its own question in one go.
     asked = state.pending_cancel
+    if not confirmed and asked and asked[0] == parsed_id and state.user_turn == asked[1] + 1:
+        # Without this, a customer who had just said yes was asked a second time.
+        return _result(db, state, tool, False, "ALREADY_ASKED",
+                       "You asked this just now. If the customer clearly said yes, call this again "
+                       "at once with confirmed=true. If not, do not cancel.", order_id=parsed_id)
     if not (confirmed and asked and asked[0] == parsed_id and state.user_turn > asked[1]):
         if not confirmed or asked is None or asked[0] != parsed_id:
             state.pending_cancel = (parsed_id, state.user_turn)
@@ -138,10 +143,12 @@ def describe_order(order: Order) -> dict:
         "value_inr": order.value_inr,
         "payment": order.payment,
         "status": str(order.status),
+        "has_shipped": order.status not in (OrderStatus.PROCESSING, OrderStatus.CANCELLED),
         "courier": order.courier,
         "tracking_id": order.tracking_id,
         "note": order.note,
         "return_decision": _return_decision(age),
+        "damage_decision": _damage_decision(age),
         "can_cancel": order.status == OrderStatus.PROCESSING,
         "within_return_window": age is not None and age <= RETURN_WINDOW_HOURS,
         "within_damage_window": age is not None and age <= DAMAGE_WINDOW_HOURS,
@@ -153,9 +160,17 @@ def _return_decision(age: int | None) -> str:
     if age is None:
         return "NO. It has not been delivered, so there is nothing to return yet."
     if age > RETURN_WINDOW_HOURS:
-        return "NO. The 7 day return window has passed. This is final and has no exceptions."
+        return (f"NO. It was delivered {age // 24} days ago, and returns are accepted only within 7 days "
+                "of delivery. You cannot make an exception.")
     return ("YES only if the item is unopened, unused and in its original packaging. "
-            "If it was opened or used: NO. This is final and has no exceptions.")
+            "If it was opened or used: NO. You cannot make an exception.")
+
+
+def _damage_decision(age: int | None) -> str:
+    if age is not None and age > DAMAGE_WINDOW_HOURS:
+        return ("NO replacement. Damage must be reported within 48 hours of delivery. Say this kindly, "
+                "then ask if they still want to speak to a person. Promise nothing.")
+    return "Only if they say it arrived damaged or defective: call transfer_to_human with reason DAMAGED_ITEM."
 
 
 def _refuse_cancel(

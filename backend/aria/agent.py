@@ -5,6 +5,7 @@ Run `python -m aria.agent dev` to wait for calls.
 
 import asyncio
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
@@ -60,6 +61,14 @@ def _tidy(item):
         separate_numbers(part) if isinstance(part, str) else part for part in item.content]})
 
 
+def asked_to_cancel(history: ChatContext) -> str | None:
+    """The order, if Aria's last words asked whether to cancel one. She sometimes asks before using the tool."""
+    last = next((m.text_content or "" for m in reversed(history.messages()) if m.role == "assistant"), "")
+    orders = set(re.findall(r"ORD-\d+", last))
+    question = re.search(r"(cancel|कैंसल|कैंसिल|रद्द)[^.!?।]*\?", last, re.IGNORECASE)
+    return orders.pop() if question and len(orders) == 1 else None
+
+
 class Aria(Agent):
     def __init__(self, state: CallState, db_factory: sessionmaker[Session]) -> None:
         super().__init__(instructions=INSTRUCTIONS)
@@ -84,7 +93,10 @@ class Aria(Agent):
         return result
 
     async def on_user_turn_completed(self, turn_ctx, new_message) -> None:
-        # cancel_order uses this to check that the customer really spoke after being asked.
+        # cancel_order uses these to check that the customer really spoke after being asked.
+        asked = asked_to_cancel(self.session.history)
+        if asked in self.state.verified:
+            self.state.pending_cancel = (asked, self.state.user_turn)
         self.state.user_turn += 1
 
     async def say(self, versions: dict[str, str], **options) -> None:

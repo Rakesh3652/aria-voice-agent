@@ -8,7 +8,7 @@ from aria.settings import VoiceSettings
 # of the same answer in each tone is what makes the difference clear.
 TONES = {
     "Friendly": "Tone: friendly. Talk like a cheerful friend. Open with a short, lively reaction that fits "
-                "the news, and use contractions. Say good news only when it really is. For example: "
+                "the news, and use contractions. Say good news only when the customer hoped for it, and never about a cancellation. For example: "
                 '"Good news! Your parcel\'s almost there, it\'ll be with you by 5."',
     "Formal": "Tone: formal. Speak like a professional service desk. Use complete sentences and polite "
               'phrases such as "Certainly", "Kindly note" and "Thank you for your patience". Use no '

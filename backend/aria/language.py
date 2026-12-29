@@ -15,6 +15,7 @@ ENGLISH_WORD = re.compile(r"[A-Za-z]{2,}")
 ROMAN_HINDI = set("""mujhe mera meri mere hum humein aap aapka aapki kya hai hain tha thi kahan kab kaise
 kyun kyon kaun nahi nahin chahiye karna karni kar karo karke karwana kijiye mein ke ki ka ko se par aur
 baare bataiye batao bataye haan ji raha rahi rahe gaya gayi gaye hua hui abhi aaj kal wala wali
+isko usko iska uska yeh woh kuch bhi toh kardo dijiye sakta sakti sakte kitna kitne kitni milega
 toot toota tooti tuta mila aaya aayega liye wapas paisa paise""".split())
 
 HOW_TO_REPLY = {
