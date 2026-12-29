@@ -32,6 +32,7 @@ class CallState:
     verified: dict[str, str] = field(default_factory=dict)  # order id -> customer name
     failed_checks: int = 0
     pending_cancel: tuple[str, int] | None = None  # (order id, turn when Aria asked)
+    problem: str | None = None  # the service that broke and ended the call: see PROBLEMS in record.py
 
 
 def get_order_details(db: Session, state: CallState, order_id: str, phone_last4: str) -> dict:

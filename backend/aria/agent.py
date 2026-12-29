@@ -5,13 +5,17 @@ Run `python -m aria.agent dev` to wait for calls.
 
 import asyncio
 import logging
+import time
 from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 
 from livekit.agents import (
-    Agent, AgentServer, AgentSession, ChatContext, JobContext, RunContext, cli, function_tool, inference,
+    Agent, AgentServer, AgentSession, APIConnectOptions, ChatContext, JobContext, RunContext,
+    StopResponse, cli, function_tool, inference,
 )
+from livekit.agents.voice.agent_session import SessionConnectOptions
 from livekit.plugins import sarvam
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from aria import tools
@@ -20,7 +24,7 @@ from aria.language import separate_numbers, voice_code
 from aria.models import Base, Call, TranscriptLine, now
 from aria.prompt import (
     CHECK_IN, CONNECTING, CONNECTING_DAMAGED, GREETING, INSTRUCTIONS, SILENT_GOODBYE,
-    TIME_UP,
+    SORRY, TIME_UP,
 )
 from aria.record import save_record
 from aria.settings import (
@@ -36,6 +40,12 @@ log = logging.getLogger("aria")
 LLM_MODEL = "sarvam-105b-conversations"
 SILENCE_SECONDS = 8.0
 PAUSE_MS = 400  # this much quiet means the customer has finished
+PROBLEM_SECONDS = 12.0  # the longest an apology may take
+ANSWER_SECONDS = 10.0  # Aria usually needs 1 to 3 seconds. After this long, something is broken
+# The usual settings keep trying for up to 46 seconds.
+RETRY = APIConnectOptions(max_retry=2, retry_interval=0.5, timeout=5.0)
+# Which part of the call is broken, for the record and for the message on the page.
+BROKEN = {"stt_error": "hearing", "llm_error": "thinking", "tts_error": "speaking"}
 
 
 def customer_lines(chat_ctx: ChatContext) -> list[str]:
@@ -55,13 +65,21 @@ class Aria(Agent):
         super().__init__(instructions=INSTRUCTIONS)
         self.state = state
         self._db_factory = db_factory
+        self._last_settings = VoiceSettings()
+        self.has_words = True  # False while the model has not given any words for this reply
+        self.report_problem: Callable[[str], None] = lambda part: None  # answer_call sets it
 
     async def _use(self, tool: Callable[..., dict], **kwargs) -> dict:
         def work() -> dict:
             with self._db_factory() as db:
                 return tool(db, self.state, **kwargs)
         # A thread keeps the audio smooth while the database answers.
-        result = await asyncio.to_thread(work)
+        try:
+            result = await asyncio.to_thread(work)
+        except SQLAlchemyError as error:
+            log.error("The database did not answer: %s", error)
+            self.report_problem("orders")
+            raise StopResponse() from error  # so the model does not talk about it as well
         log.info("%s -> %s", tool.__name__, result["code"])
         return result
 
@@ -79,7 +97,11 @@ class Aria(Agent):
         def read() -> VoiceSettings:
             with self._db_factory() as db:
                 return load_settings(db)
-        return await asyncio.to_thread(read)
+        try:
+            self._last_settings = await asyncio.to_thread(read)
+        except SQLAlchemyError as error:  # she can still talk with the settings she had
+            log.error("The settings could not be read: %s", error)
+        return self._last_settings
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         name = next(reversed(self.state.verified.values()), None)
@@ -92,7 +114,9 @@ class Aria(Agent):
         instructions = how_to_reply(await self._settings(), said, name, details)
         chat_ctx = ChatContext([_tidy(item) for item in chat_ctx.items])
         chat_ctx.add_message(role="system", content=instructions)
+        self.has_words = False
         async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
+            self.has_words |= bool(chunk.delta and chunk.delta.content)
             yield chunk
 
     async def tts_node(self, text, model_settings):
@@ -168,8 +192,12 @@ def response_time(timing: dict) -> int | None:
 def watch_call(
     session: AgentSession, state: CallState, db_factory: sessionmaker[Session],
     show_response_time: Callable[[int], Awaitable] | None = None,
-) -> None:
-    """Save each line, and handle silence, very long calls and errors."""
+    show_problem: Callable[[str], Awaitable] | None = None,
+) -> Callable[[str], None]:
+    """Save each line, and handle silence, very long calls and errors.
+
+    Returns the function to call when a part of the call has broken. It ends the call.
+    """
     silence: asyncio.Task | None = None
     sending: set[asyncio.Task] = set()  # asyncio may drop a task that nothing refers to
 
@@ -208,6 +236,32 @@ def watch_call(
         session.shutdown()
 
     time_limit = asyncio.create_task(handle_long_call())
+    waiting: asyncio.Task | None = None
+    waiting_since = waited_before = 0.0
+    greeted = False
+
+    async def wait_for_answer(seconds: float) -> None:
+        await asyncio.sleep(seconds)
+        log.error("No answer after %s seconds", ANSWER_SECONDS)
+        report_problem("speaking" if session.current_agent.has_words else "thinking")
+
+    @session.on("agent_state_changed")
+    def on_aria_state(event) -> None:
+        """A service can also go silent without an error, so time how long Aria keeps the customer waiting.
+
+        The time adds up until she speaks. A customer who asks "hello?" makes her start again, and
+        a clock that also started again would never run out.
+        """
+        nonlocal waiting, waiting_since, waited_before, greeted
+        if waiting:
+            waiting.cancel()
+            waiting = None
+            waited_before += time.monotonic() - waiting_since
+        if event.new_state == "speaking":
+            waited_before, greeted = 0.0, True
+        elif event.new_state == "thinking" or not greeted:
+            waiting_since = time.monotonic()
+            waiting = asyncio.create_task(wait_for_answer(max(0.0, ANSWER_SECONDS - waited_before)))
 
     @session.on("user_state_changed")
     def on_user_state(event) -> None:
@@ -219,13 +273,39 @@ def watch_call(
 
     @session.on("close")
     def on_close(event) -> None:
-        time_limit.cancel()
+        for task in (time_limit, silence, waiting):
+            if task:
+                task.cancel()
+
+    async def handle_problem(part: str) -> None:
+        """Tell the customer on the page and, if Aria still has a voice, in words. Then end the call."""
         if silence:
             silence.cancel()
+        try:
+            async with asyncio.timeout(PROBLEM_SECONDS):
+                if show_problem:
+                    await show_problem(part)
+                await session.interrupt(force=True)  # whatever she was saying no longer helps
+                if part != "speaking":
+                    await session.current_agent.say(SORRY, allow_interruptions=False)
+        except Exception as error:  # the voice may be broken as well, and the call must still end
+            log.error("The apology could not be given: %r", error)
+        session.shutdown(drain=False)
+
+    def report_problem(part: str) -> None:
+        if state.problem is None:  # one broken service reports many errors
+            state.problem = part
+            task = asyncio.create_task(handle_problem(part))
+            sending.add(task)
+            task.add_done_callback(sending.discard)
 
     @session.on("error")
     def on_error(event) -> None:
         log.error("Provider error: %s", event.error)
+        if not event.error.recoverable:  # it was already tried again, see RETRY
+            report_problem(BROKEN[event.error.type])
+
+    return report_problem
 
 
 # The default of 10 seconds could stop Aria while she is still writing the call record.
@@ -265,27 +345,36 @@ async def answer_call(ctx: JobContext) -> None:
         },
         tts_text_transforms=["filter_markdown", "filter_emoji", speakable],
         user_away_timeout=SILENCE_SECONDS,
+        conn_options=SessionConnectOptions(
+            stt_conn_options=RETRY, llm_conn_options=RETRY, tts_conn_options=RETRY,
+            max_unrecoverable_errors=1000),  # watch_call ends the call, after an apology
     )
-    watch_call(session, state, db_factory, lambda ms: ctx.room.local_participant.send_text(
-        str(ms), topic="aria.response_time"))
+    aria = Aria(state, db_factory)
+    aria.report_problem = watch_call(
+        session, state, db_factory,
+        lambda ms: ctx.room.local_participant.send_text(str(ms), topic="aria.response_time"),
+        lambda part: ctx.room.local_participant.set_attributes({"problem": part}))
 
     async def finish() -> None:
-        with db_factory() as db:
-            db.get(Call, state.call_pk).ended_at = now()
-            db.commit()
+        ended_at = now()
         try:
             await ctx.delete_room()  # tells the browser that the call is over
         finally:
-            await save_record(db_factory, state.call_pk, sarvam.LLM(model=LLM_MODEL, temperature=0))
+            with db_factory() as db:
+                db.get(Call, state.call_pk).ended_at = ended_at
+                db.commit()
+            model = sarvam.LLM(model=LLM_MODEL, temperature=0)
+            await save_record(db_factory, state.call_pk, model, state.problem)
 
     ctx.add_shutdown_callback(finish)
     # The conversation ending does not end the job by itself, so finish it here.
     session.on("close", lambda event: ctx.shutdown())
+    await ctx.connect()  # first, because a service can already fail while the session starts
     # record=False keeps customer audio out of the LiveKit dashboard.
-    aria = Aria(state, db_factory)
     await session.start(aria, room=ctx.room, record=False)
     await ctx.room.local_participant.set_attributes({"call_id": call_id})
-    await aria.say(GREETING)
+    if state.problem is None:
+        await aria.say(GREETING)
 
 
 if __name__ == "__main__":

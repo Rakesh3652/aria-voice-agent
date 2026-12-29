@@ -2,22 +2,27 @@
 
 import asyncio
 import json
+import time
 
 import pytest
-from livekit.agents import AgentSession, llm
+from livekit.agents import AgentSession, APIStatusError, llm
 from sqlalchemy import select
+from sqlalchemy.exc import OperationalError
 
 from aria import agent
 from aria.db import make_session_factory
 from aria.models import Call, Handoff, Order, TranscriptLine
-from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE, TIME_UP
+from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE, SORRY, TIME_UP
 from aria.seed import reset_orders
 from aria.settings import VoiceSettings, save_settings
 from aria.tools import CallState
 
 
+SILENT = object()  # the service takes the question and never answers
+
+
 class ScriptedLLM(llm.LLM):
-    """Plays the next step each time: a sentence to say, or (tool name, arguments)."""
+    """Plays the next step each time: a sentence to say, (tool name, arguments), an error, or SILENT."""
 
     def __init__(self, *steps):
         super().__init__()
@@ -30,6 +35,10 @@ class ScriptedLLM(llm.LLM):
 class _Stream(llm.LLMStream):
     async def _run(self):
         step = self._llm.steps.pop(0)
+        if step is SILENT:
+            await asyncio.sleep(60)
+        if isinstance(step, Exception):
+            raise step
         if isinstance(step, str):
             delta = llm.ChoiceDelta(role="assistant", content=step)
         else:
@@ -126,3 +135,52 @@ def test_a_very_long_call_is_ended_politely(factory, monkeypatch):
 def test_response_time_includes_the_pause_the_customer_waits_through():
     assert agent.response_time({"e2e_latency": 0.63}) == 1030
     assert agent.response_time({}) is None  # the greeting answers nobody
+
+
+def broken_call(factory, steps, break_it=lambda: None):
+    """Holds a call in which a service fails. Returns what Aria said, the problem shown, and the seconds it took."""
+    async def call():
+        state, shown = CallState(call_pk=1), []
+
+        async def show(part):
+            shown.append(part)
+
+        async with AgentSession(llm=ScriptedLLM(*steps), user_away_timeout=None) as session:
+            ended = asyncio.Event()
+            session.on("close", lambda event: ended.set())
+            aria = agent.Aria(state, factory)
+            aria.report_problem = agent.watch_call(session, state, factory, show_problem=show)
+            await session.start(aria)
+            break_it()
+            started = time.monotonic()
+            session.generate_reply(user_input="Where is order 103? 1177")
+            await asyncio.wait_for(ended.wait(), timeout=20)
+            said = [m.text_content for m in session.history.messages() if m.role == "assistant"]
+            assert state.problem == shown[0]
+            return said, shown, time.monotonic() - started
+    return asyncio.run(call())
+
+
+def test_broken_model_gives_one_message_and_an_apology_then_ends(factory):
+    refused = APIStatusError("no credit", status_code=403, retryable=False)
+    said, shown, _ = broken_call(factory, [refused] * 5)
+    assert (said, shown) == ([SORRY["en"]], ["thinking"])
+
+
+def test_model_that_never_answers_does_not_keep_the_customer_waiting(factory, monkeypatch):
+    monkeypatch.setattr(agent, "ANSWER_SECONDS", 0.5)
+    said, shown, seconds = broken_call(factory, [SILENT] * 5)
+    assert (said, shown) == ([SORRY["en"]], ["thinking"])
+    assert seconds < 5
+
+
+def test_database_failing_in_a_call_ends_it_with_an_apology(factory):
+    broken = []
+
+    def maybe_broken():
+        if broken:
+            raise OperationalError("select 1", {}, Exception("away"))
+        return factory()
+
+    said, shown, _ = broken_call(maybe_broken, [LOOK_UP, "I am not needed"], lambda: broken.append(True))
+    assert (said, shown) == ([SORRY["en"]], ["orders"])

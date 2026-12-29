@@ -90,6 +90,20 @@ def test_caller_who_was_never_verified_is_not_resolved(factory):
         assert build_record(db, db.get(Call, 1), Opinion(**GOOD))["resolution_status"] == "UNRESOLVED"
 
 
+@pytest.mark.parametrize("problem, answers", [
+    ("speaking", [json.dumps(GOOD)]),
+    ("thinking", []),  # the model is what broke, so it is not asked
+])
+def test_a_call_cut_off_by_a_broken_service_is_not_resolved(factory, problem, answers):
+    with factory() as db:
+        customer_says(db, "Is delivery free?")
+    asyncio.run(save_record(factory, 1, FakeModel(*answers), problem))
+    with factory() as db:
+        record = db.get(Call, 1).record
+    assert record["resolution_status"] == "UNRESOLVED"
+    assert record["call_summary"].startswith("The call ended early because")
+
+
 def test_silent_call_is_described_without_the_model(factory):
     asyncio.run(save_record(factory, 1, FakeModel()))  # this model has no answer to give
     with factory() as db:

@@ -123,9 +123,9 @@ def test_second_look_reads_a_status_told_before_the_check(db, customer, checked,
     if checked:
         get_order_details(db, CallState(call_pk=1), "ORD-103", "1177")
     say(db, "aria", "It is still in Processing.")
-    line = 3 if checked else 2
-    model = FakeModel(answer((line, "OK", "")), second_look(True))
-    lost = asyncio.run(score_call(model, read_call(db, 1)))["lost"]
+    call = read_call(db, 1)
+    model = FakeModel(answer((*call.aria, "OK", "")), second_look(True))
+    lost = asyncio.run(score_call(model, call))["lost"]
     assert [mark["rule"] for mark in lost] == (["Shared order details before checking the caller"] if sent else [])
 
 

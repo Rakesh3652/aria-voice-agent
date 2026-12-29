@@ -23,6 +23,13 @@ log = logging.getLogger("aria")
 
 OPINION_SECONDS = 12.0
 
+PROBLEMS = {
+    "hearing": "The call ended early because the speech-to-text service was not working.",
+    "thinking": "The call ended early because the AI service was not working.",
+    "speaking": "The call ended early because the voice service was not working.",
+    "orders": "The call ended early because the order database was not working.",
+}
+
 
 class Opinion(BaseModel):
     customer_intent: Literal[
@@ -91,7 +98,9 @@ def conversation_text(db: Session, call_pk: int) -> str:
     return "\n".join(text for _, text in sorted(parts, key=lambda part: part[0]))
 
 
-def build_record(db: Session, call: Call, opinion: Opinion | None) -> dict:
+def build_record(
+    db: Session, call: Call, opinion: Opinion | None, problem: str | None = None
+) -> dict:
     events = db.scalars(
         select(ToolEvent).where(ToolEvent.call_pk == call.id).order_by(ToolEvent.id)).all()
     customer = db.scalars(select(TranscriptLine.text).where(
@@ -105,13 +114,15 @@ def build_record(db: Session, call: Call, opinion: Opinion | None) -> dict:
 
     if handed_off:
         status = "ESCALATED"
-    elif not customer or (events and not verified):  # silent, or never proved who they are
+    elif problem or not customer or (events and not verified):  # cut off, silent, or never proved who they are
         status = "UNRESOLVED"
     elif opinion:
         status = "UNRESOLVED" if opinion.left_open.strip() else "RESOLVED"
     else:
         status = "RESOLVED" if "CANCELLED" in codes else "UNKNOWN"
 
+    summary = (opinion.call_summary if opinion else
+               "The summary could not be written. Please read the transcript.")
     return {
         "call_id": call.call_id,
         "customer_intent": opinion.customer_intent if opinion else "UNKNOWN",
@@ -123,22 +134,25 @@ def build_record(db: Session, call: Call, opinion: Opinion | None) -> dict:
         "language": main_language(customer),
         "customer_sentiment": opinion.customer_sentiment if opinion else "UNKNOWN",
         "voice_settings": settings.model_dump(include={"speed", "tone", "reply_length"}),
-        "call_summary": opinion.call_summary if opinion else
-        "The summary could not be written. Please read the transcript.",
+        "call_summary": f"{PROBLEMS[problem]} {summary}" if problem else summary,
     }
 
 
-async def save_record(factory: sessionmaker[Session], call_pk: int, model: llm.LLM) -> None:
+async def save_record(
+    factory: sessionmaker[Session], call_pk: int, model: llm.LLM, problem: str | None = None
+) -> None:
     with factory() as db:
         conversation = conversation_text(db, call_pk)
         to_check = read_call(db, call_pk)
     opinion, quality = SILENT, None
-    if "CUSTOMER:" in conversation:
+    if problem == "thinking":  # the model is what broke, so do not wait for it again
+        opinion = None
+    elif "CUSTOMER:" in conversation:
         opinion, quality = await asyncio.gather(
             ask_opinion(model, conversation), score_call(model, to_check))
     with factory() as db:
         call = db.get(Call, call_pk)
-        call.record = build_record(db, call, opinion)
+        call.record = build_record(db, call, opinion, problem)
         if quality:
             db.add(QualityScore(call_pk=call_pk, result=quality))
         db.commit()

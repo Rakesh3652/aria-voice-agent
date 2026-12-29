@@ -76,6 +76,12 @@ TIME_UP = {
     "hi": "एक call का समय पूरा हो गया है, इसलिए मुझे call यहीं खत्म करनी होगी। "
           "और मदद चाहिए तो फिर call कीजिए। नमस्ते!",
 }
+SORRY = {
+    "en": "I'm sorry, I have a technical problem, so I have to end the call here. "
+          "Please call again in a few minutes. Goodbye!",
+    "hi": "माफ़ कीजिए, अभी एक technical problem आ गई है, इसलिए मुझे call यहीं खत्म करनी होगी। "
+          "कृपया कुछ मिनट बाद फिर call कीजिए। नमस्ते!",
+}
 SILENT_GOODBYE = {
     "en": "I can't hear you, so I'll end the call now. Please call again any time. Goodbye!",
     "hi": "मुझे आपकी आवाज़ नहीं आ रही, इसलिए मैं call रख रही हूँ। आप कभी भी फिर call कर सकते हैं। नमस्ते!",
