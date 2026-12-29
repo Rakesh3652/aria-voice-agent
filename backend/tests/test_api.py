@@ -65,3 +65,21 @@ def test_handoff_details_for_the_next_person(client):
         "reason": "DAMAGED_ITEM", "summary": "Bottle arrived broken."}
     assert client.get("/api/calls/CALL-0002/handoff").json() is None
     assert client.get("/api/calls/nonsense/handoff").status_code == 404
+
+
+def test_settings_are_remembered_and_can_be_reset(client):
+    defaults = client.get("/api/settings").json()
+    changed = defaults | {"speed": 1.2, "tone": "Formal", "custom_instructions": "10% off above 999."}
+    assert client.put("/api/settings", json=changed).status_code == 200
+    assert client.get("/api/settings").json() == changed
+    assert client.post("/api/settings/reset").json() == defaults
+    assert client.get("/api/settings").json() == defaults
+
+
+@pytest.mark.parametrize("wrong", [
+    {"speed": 5}, {"tone": "Angry"}, {"voice": "Someone"}, {"language": "French"},
+    {"custom_instructions": "x" * 501}, {"allow_refunds": True},
+])
+def test_settings_outside_the_panel_are_refused(client, wrong):
+    assert client.put("/api/settings", json=wrong).status_code == 422
+    assert client.get("/api/settings").json()["speed"] == 1.0

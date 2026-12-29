@@ -17,6 +17,7 @@ from aria.agent import AGENT_NAME
 from aria.db import make_engine, make_session_factory
 from aria.models import Base, Handoff, Order
 from aria.seed import reset_orders
+from aria.settings import VoiceSettings, load_settings, reset_settings, save_settings
 
 app = FastAPI(title="Aria")
 engine = make_engine()
@@ -63,6 +64,24 @@ def get_handoff(call_id: str) -> dict | None:
             return None
         return {"customer": handoff.customer_name, "order_id": handoff.order_id,
                 "reason": handoff.reason, "summary": handoff.summary}
+
+
+@app.get("/api/settings")
+def read_settings() -> VoiceSettings:
+    with db_factory() as db:
+        return load_settings(db)
+
+
+@app.put("/api/settings")
+def change_settings(settings: VoiceSettings) -> VoiceSettings:
+    with db_factory() as db:
+        return save_settings(db, settings)
+
+
+@app.post("/api/settings/reset")
+def restore_settings() -> VoiceSettings:
+    with db_factory() as db:
+        return reset_settings(db)
 
 
 @app.get("/api/orders")
