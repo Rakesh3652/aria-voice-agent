@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aria import tools
 from aria.db import make_engine, make_session_factory
-from aria.language import voice_code
+from aria.language import separate_numbers, voice_code
 from aria.models import Base, Call, TranscriptLine, now
 from aria.prompt import (
     CHECK_IN, CONNECTING, CONNECTING_DAMAGED, GREETING, INSTRUCTIONS, SILENT_GOODBYE,
@@ -33,6 +33,14 @@ SILENCE_SECONDS = 8.0
 
 def customer_lines(chat_ctx: ChatContext) -> list[str]:
     return [m.text_content or "" for m in chat_ctx.messages() if m.role == "user"]
+
+
+def _tidy(item):
+    """A copy with numbers separated from words, so the saved transcript stays as it was heard."""
+    if item.type != "message" or item.role != "user":
+        return item
+    return item.model_copy(update={"content": [
+        separate_numbers(part) if isinstance(part, str) else part for part in item.content]})
 
 
 class Aria(Agent):
@@ -68,7 +76,7 @@ class Aria(Agent):
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         instructions = how_to_reply(await self._settings(), customer_lines(chat_ctx))
-        chat_ctx = chat_ctx.copy()
+        chat_ctx = ChatContext([_tidy(item) for item in chat_ctx.items])
         chat_ctx.add_message(role="system", content=instructions)
         async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
             yield chunk

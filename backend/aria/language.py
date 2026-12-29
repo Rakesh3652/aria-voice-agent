@@ -18,6 +18,11 @@ HOW_TO_REPLY = {
 }
 
 
+def separate_numbers(text: str) -> str:
+    """The transcript sometimes joins a word to a number. "Digits8890" was once taken for a name."""
+    return re.sub(r"(?<=[A-Za-z]{3})(?=\d)", " ", text)
+
+
 def conversation_language(customer_lines: Iterable[str]) -> str:
     """The language of the last line that clearly shows one: English, Hindi or Hinglish."""
     language = "English"
