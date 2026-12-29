@@ -22,7 +22,12 @@ async function ask(url, options, fallback) {
   return answer;
 }
 
-function show(status, error = "") { $("status").textContent = status; $("error").textContent = error; }
+function show(status, error = "") {
+  $("status").textContent = status;
+  $("error").textContent = error;
+  document.body.dataset.status = status;
+  surface.show(status, error);
+}
 // Online, Aria may sleep when nobody is calling, and then she needs a moment to join.
 function waitForAria() {
   const thisRoom = room;
@@ -35,14 +40,41 @@ function waitForAria() {
   ];
 }
 function stopWaiting() { waiting.forEach(clearTimeout); }
-function inCall(yes) { $("start").disabled = yes; $("end").disabled = !yes; }
+// Only the button that can be used is on the page, so the keyboard focus moves along with it.
+function inCall(yes) {
+  const moveFocus = document.activeElement === $(yes ? "start" : "end");
+  $("start").disabled = yes; $("end").disabled = !yes;
+  document.body.classList.toggle("live", yes);
+  if (moveFocus) $(yes ? "end" : "start").focus({ preventScroll: true });
+}
 
+// One question for each sample order. Together they try most of the policies.
+const TRY = {
+  "ORD-101": "Where is my order?", "ORD-102": "I want to return this.", "ORD-103": "Please cancel my order.",
+  "ORD-104": "I opened it. Can I return it?", "ORD-105": "Can you still cancel this?", "ORD-106": "The bottle arrived broken.",
+};
 function drawOrders(orders) {
-  $("orders").replaceChildren(...orders.map((o) => {
-    const row = document.createElement("tr");
-    for (const value of [o.id, o.phone_last4, o.item, o.status]) row.insertCell().textContent = value;
-    return row;
-  }));
+  for (const o of orders) {
+    let card = $(o.id);
+    if (!card) {
+      card = element("li", ""); card.id = o.id;
+      const digits = element("p", "digits ", "digits");
+      digits.append(element("b", o.phone_last4));
+      card.append(element("h3", o.id), digits, element("p", o.item), element("q", TRY[o.id] ?? ""), element("p", "", "state"));
+      $("orders").append(card);
+    }
+    const state = card.lastElementChild;
+    if (state.textContent && state.textContent !== o.status) { // show the manager what a call just changed
+      card.classList.remove("changed"); void card.offsetWidth; card.classList.add("changed");
+    }
+    state.textContent = o.status;
+  }
+}
+// Keep the newest words in view, unless the reader scrolled up.
+function followWords(change) {
+  const box = $("transcript"), atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  change();
+  if (atEnd) box.scrollTop = box.scrollHeight;
 }
 async function loadOrders(options) {
   try {
@@ -58,7 +90,11 @@ async function start() {
     microphone.getTracks().forEach((t) => t.stop()); // only checks the permission
     const pass = await ask("/api/calls", { method: "POST" }, `The call could not be started. ${TRY_LATER}`);
     room = new LivekitClient.Room();
-    room.on("trackSubscribed", (track) => { if (track.kind === "audio") document.body.append(track.attach()); });
+    room.on("trackSubscribed", (track) => {
+      if (track.kind !== "audio") return;
+      document.body.append(track.attach());
+      surface.follow("aria", track);
+    });
     const readAria = (changed) => {
       const state = changed["lk.agent.state"];
       if (state) { stopWaiting(); if (!problem) show(LABELS[state] ?? state); }
@@ -87,8 +123,9 @@ async function start() {
       const why = LivekitClient.DisconnectReason;
       const planned = [why.CLIENT_INITIATED, why.ROOM_DELETED, why.PARTICIPANT_REMOVED].includes(reason);
       if (!planned) problem ??= `The connection was lost. ${TRY_AGAIN}`;
-      stopWaiting(); inCall(false); show("Call ended", problem ?? ""); loadOrders();
-      if (callId) showCall(callId, { justEnded: true }).then(() => $("transcript").replaceChildren());
+      stopWaiting(); surface.quiet(); inCall(false); show("Call ended", problem ?? ""); loadOrders();
+      $("transcript").replaceChildren(); // the record below has every line
+      if (callId) showCall(callId, { justEnded: true, scroll: !problem });
     });
     room.registerTextStreamHandler("lk.transcription", async (reader, from) => {
       const id = "line-" + (reader.info.attributes["lk.segment_id"] ?? reader.info.id);
@@ -99,21 +136,23 @@ async function start() {
       }
       const who = line.className === "aria" ? "Aria: " : "You: ";
       let text = "";
-      for await (const part of reader) { text += part; line.textContent = who + text; }
+      for await (const part of reader) { text += part; followWords(() => { line.textContent = who + text; }); }
       loadOrders();
     });
     // Sent when Aria finishes a reply, so it belongs to her newest line.
     room.registerTextStreamHandler("aria.response_time", async (reader) => {
       const line = [...$("transcript").querySelectorAll(".aria")].at(-1);
       const ms = Number(await reader.readAll());
-      line?.append(" ", element("small", responseTime(ms)));
+      followWords(() => line?.append(" ", element("small", responseTime(ms))));
     });
     waitForAria();
     try { await room.connect(pass.url, pass.token); }
     catch { throw new Told(`The call service is not answering. ${TRY_LATER}`); }
     await room.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
+    const microphoneTrack = room.localParticipant.getTrackPublication("microphone")?.track;
+    if (microphoneTrack) surface.follow("customer", microphoneTrack);
   } catch (error) {
-    stopWaiting(); room?.disconnect(); inCall(false);
+    stopWaiting(); surface.quiet(); room?.disconnect(); inCall(false);
     show("Not connected", error.name === "NotAllowedError"
       ? "The microphone is blocked. Allow it in the address bar, then press Start Call again."
       : error.name === "NotFoundError" ? "No microphone was found. Connect one, then press Start Call again."
@@ -128,65 +167,3 @@ $("end").onclick = () => room?.disconnect();
 $("reset").onclick = () => loadOrders({ method: "POST" });
 loadOrders();
 loadHistory();
-
-// Control panel. Every change is saved at once, and Aria reads it before her next reply.
-const form = $("panel");
-let saving = Promise.resolve();
-let typing;
-
-function showLeftOut(notes) {
-  $("left-out").hidden = notes.length === 0;
-  $("left-out").textContent = `Aria won't follow this, because store policy decides it: ${notes.join(" ")}`;
-}
-function fillPanel({ settings, left_out_notes }) {
-  showLeftOut(left_out_notes);
-  for (const [name, value] of Object.entries(settings)) form.elements[name].value = value;
-  showSpeed();
-}
-function readPanel() {
-  const settings = Object.fromEntries(new FormData(form));
-  return { ...settings, speed: Number(settings.speed) };
-}
-function showSpeed() { $("speed-value").textContent = `${Number(form.elements.speed.value).toFixed(2)}x`; }
-
-async function request(url, options) {
-  const response = await fetch(url, options);
-  if (!response.ok) throw new Error("The settings could not be saved. Please try again.");
-  return response.json();
-}
-function save() {
-  clearTimeout(typing);
-  $("saved").textContent = "Saving";
-  // One at a time and in order, so a slow save can never overwrite a newer one.
-  saving = saving.then(async () => {
-    try {
-      const saved = await request("/api/settings", {
-        method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(readPanel()),
-      });
-      showLeftOut(saved.left_out_notes);
-      $("saved").textContent = room?.state === "connected" ? "Saved. Aria's next reply will use it." : "Saved.";
-    } catch (error) { $("saved").textContent = error.message; }
-  });
-}
-form.addEventListener("change", save);
-form.addEventListener("input", (event) => {
-  if (event.target.name === "speed") showSpeed();
-  if (event.target.name === "custom_instructions") { clearTimeout(typing); typing = setTimeout(save, 800); }
-});
-form.addEventListener("submit", (event) => event.preventDefault());
-$("defaults").onclick = () => {
-  clearTimeout(typing);
-  saving = saving.then(async () => {
-    try { fillPanel(await request("/api/settings/reset", { method: "POST" })); $("saved").textContent = "Back to default settings."; }
-    catch (error) { $("saved").textContent = error.message; }
-  });
-};
-
-const preview = new Audio();
-for (const button of document.querySelectorAll("[data-voice]")) {
-  button.onclick = () => {
-    preview.src = `/voices/${button.dataset.voice}.wav`;
-    preview.play().catch(() => { $("saved").textContent = "The preview could not be played."; });
-  };
-}
-request("/api/settings").then(fillPanel).catch(() => { $("saved").textContent = "The settings could not be loaded. Refresh the page."; });

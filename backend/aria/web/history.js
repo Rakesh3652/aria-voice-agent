@@ -36,7 +36,11 @@ function stepRow(step) {
 }
 
 function drawQuality(quality) {
-  $("quality-marks").textContent = quality ? `Accuracy ${quality.accuracy} out of 100. Policy ${quality.policy} out of 100.` : "";
+  $("quality-marks").hidden = !quality;
+  for (const part of quality ? ["accuracy", "policy"] : []) {
+    $(`q-${part}`).textContent = quality[part];
+    $(`q-${part}-bar`).style.setProperty("--score", quality[part] / 100);
+  }
   $("quality-lost").replaceChildren(...(quality?.lost ?? []).map((mark) => {
     const row = element("li", "");
     row.append(
@@ -71,7 +75,7 @@ function drawCall(call, waiting) {
 }
 
 // After a call, the summary takes a moment, so look again until it is there.
-async function showCall(callId, { justEnded = false } = {}) {
+async function showCall(callId, { justEnded = false, scroll = false } = {}) {
   openCall = callId;
   const giveUp = Date.now() + (justEnded ? WRITE_UP_SECONDS * 1000 : 0);
   try {
@@ -80,11 +84,16 @@ async function showCall(callId, { justEnded = false } = {}) {
       if (openCall !== callId) return; // another call was opened meanwhile
       const waiting = !call.record && Date.now() < giveUp;
       drawCall(call, waiting);
+      if (scroll) { scroll = false; goToRecord(); }
       if (!waiting) break;
       await new Promise((done) => setTimeout(done, 700));
     }
     await loadHistory();
   } catch (error) { $("history-error").textContent = error.message; }
+}
+function goToRecord() {
+  $("record-title").focus({ preventScroll: true });
+  $("record").scrollIntoView({ block: "start" }); // style.css makes it smooth, unless the visitor wants less motion
 }
 function closeCall() { openCall = null; $("record").hidden = true; }
 
@@ -97,9 +106,7 @@ async function loadHistory() {
       const row = document.createElement("tr");
       const open = element("button", call.call_id, "link");
       open.onclick = async () => {
-        await showCall(call.call_id);
-        $("record-title").focus();
-        $("record").scrollIntoView({ block: "start", behavior: "smooth" });
+        await showCall(call.call_id, { scroll: true });
       };
       row.insertCell().append(open);
       for (const value of [
