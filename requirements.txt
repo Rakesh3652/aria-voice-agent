@@ -1,0 +1,5 @@
+# Aria herself, and the web page's packages. LiveKit's tool looks for this file here.
+# The page alone needs only backend/requirements.txt, which is what Vercel installs.
+-r backend/requirements.txt
+livekit-agents==1.9.7
+livekit-plugins-sarvam==1.9.7

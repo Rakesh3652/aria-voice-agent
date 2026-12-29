@@ -8,11 +8,13 @@ ENV PYTHONUNBUFFERED=1 AGENT_NAME=aria-online
 # does that job here, so the model would only fill the memory.
 ENV LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE=0
 
-WORKDIR /app/backend
-COPY requirements.txt requirements-agent.txt ./
-RUN pip install --no-cache-dir -r requirements-agent.txt
+WORKDIR /app
+COPY requirements.txt .
+COPY backend/requirements.txt backend/
+RUN pip install --no-cache-dir -r requirements.txt
 
-COPY aria aria
+WORKDIR /app/backend
+COPY backend/aria aria
 # Saves this work each time Aria wakes up.
 RUN python -m compileall -q aria
 

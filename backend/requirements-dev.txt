@@ -1,4 +1,4 @@
 # Everything, to run and test on a laptop.
--r requirements-agent.txt
+-r ../requirements.txt
 uvicorn[standard]>=0.30
 pytest>=9.2,<10
