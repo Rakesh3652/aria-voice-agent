@@ -5,6 +5,4 @@
 **/__pycache__
 **/.pytest_cache
 **/.venv
-.git
-backend/tests
-DECISIONS.md
+tests

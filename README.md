@@ -47,8 +47,8 @@ allowed, so a clever caller cannot talk Aria into breaking a rule.
 | `backend/aria/seed.py` | The six sample orders |
 | `backend/aria/models.py` | Database tables |
 | `backend/tests/` | One test for each rule |
-| `Dockerfile` | Runs Aria on LiveKit's servers |
-| `backend/index.py`, `vercel.json` | Start the page on Vercel |
+| `backend/Dockerfile` | Runs Aria on LiveKit's servers |
+| `backend/index.py`, `backend/vercel.json` | Start the page on Vercel |
 
 ## The call record
 
@@ -117,7 +117,7 @@ Render's free plan was too small: a tenth of a processor, while one call needs s
 1. Put the keys from `.env.example` in a file named `.env.online`, with the PostgreSQL address and
    `AGENT_NAME=aria-online`. Git ignores this file.
 2. Create the tables and sample orders once: set `DATABASE_URL` and run `python -m aria.seed`.
-3. Aria: run `lk agent create` in this folder. It builds the `Dockerfile`.
+3. Aria: run `lk agent create` in the `backend` folder. It builds the `Dockerfile`.
 4. The page: import this repository in Vercel, choose `backend` as the root folder, and add the keys.
 
 To run the tests on PostgreSQL, set `TEST_DATABASE_URL` to an empty database.

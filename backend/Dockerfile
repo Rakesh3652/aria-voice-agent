@@ -9,10 +9,10 @@ ENV PYTHONUNBUFFERED=1 AGENT_NAME=aria-online
 ENV LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE=0
 
 WORKDIR /app/backend
-COPY backend/requirements.txt backend/requirements-agent.txt ./
+COPY requirements.txt requirements-agent.txt ./
 RUN pip install --no-cache-dir -r requirements-agent.txt
 
-COPY backend/aria aria
+COPY aria aria
 # Saves this work each time Aria wakes up.
 RUN python -m compileall -q aria
 
