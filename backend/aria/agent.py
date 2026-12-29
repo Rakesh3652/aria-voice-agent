@@ -15,12 +15,14 @@ from sqlalchemy.orm import Session, sessionmaker
 
 from aria import tools
 from aria.db import make_engine, make_session_factory
-from aria.language import HOW_TO_REPLY, conversation_language, voice_code
+from aria.language import conversation_language, voice_code
 from aria.models import Base, Call, TranscriptLine, now
 from aria.prompt import (
     CHECK_IN, CONNECTING, GREETING, INSTRUCTIONS, KEEP_PHOTOS, SILENT_GOODBYE,
 )
+from aria.settings import VoiceSettings, load_settings
 from aria.speech import speakable
+from aria.style import how_to_reply
 from aria.tools import CallState
 
 log = logging.getLogger("aria")
@@ -58,12 +60,19 @@ class Aria(Agent):
         # cancel_order uses this to check that the customer really spoke after being asked.
         self.state.user_turn += 1
 
-    def llm_node(self, chat_ctx, tools, model_settings):
-        # The last thing the model reads before every reply, so it carries the most weight.
-        language = conversation_language(customer_lines(chat_ctx))
+    async def _settings(self) -> VoiceSettings:
+        """Read again for every reply, so a change in the panel works in the middle of a call."""
+        def read() -> VoiceSettings:
+            with self._db_factory() as db:
+                return load_settings(db)
+        return await asyncio.to_thread(read)
+
+    async def llm_node(self, chat_ctx, tools, model_settings):
+        instructions = how_to_reply(await self._settings(), customer_lines(chat_ctx))
         chat_ctx = chat_ctx.copy()
-        chat_ctx.add_message(role="system", content=HOW_TO_REPLY[language])
-        return Agent.default.llm_node(self, chat_ctx, tools, model_settings)
+        chat_ctx.add_message(role="system", content=instructions)
+        async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
+            yield chunk
 
     @function_tool
     async def get_order_details(self, order_id: str, phone_last4: str) -> dict:
