@@ -247,7 +247,8 @@ async def answer_call(ctx: JobContext) -> None:
             model="saaras:v4", language="auto", mode="codemix", stream_type="fast",
             vad_min_silence_ms=PAUSE_MS,
             # Do not add "ORD": it made "order one zero three" come back as just "ORD".
-            keyterms=["Aria", "Aura Skincare", "Vitamin C Serum", "Rose Toner"],
+            # Do not add "Aura Skincare": an unclear "go ahead" came back as those two words.
+            keyterms=["Aria", "Vitamin C Serum", "Rose Toner"],
         ),
         llm=sarvam.LLM(model=LLM_MODEL, temperature=0.2),
         tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICES["Simran"]),
