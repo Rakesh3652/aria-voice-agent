@@ -70,6 +70,12 @@ CONNECTING_DAMAGED = {
     "en": CONNECTING["en"] + " Please keep the photos of the item ready.",
     "hi": CONNECTING["hi"] + " कृपया item की photos तैयार रखें।",
 }
+TIME_UP = {
+    "en": "We have reached the time limit for one call, so I have to end it here. "
+          "Please call again if you need more help. Goodbye!",
+    "hi": "एक call का समय पूरा हो गया है, इसलिए मुझे call यहीं खत्म करनी होगी। "
+          "और मदद चाहिए तो फिर call कीजिए। नमस्ते!",
+}
 SILENT_GOODBYE = {
     "en": "I can't hear you, so I'll end the call now. Please call again any time. Goodbye!",
     "hi": "मुझे आपकी आवाज़ नहीं आ रही, इसलिए मैं call रख रही हूँ। आप कभी भी फिर call कर सकते हैं। नमस्ते!",

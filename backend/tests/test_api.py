@@ -1,3 +1,4 @@
+import io
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -42,6 +43,25 @@ def test_missing_keys_give_a_clear_message(client, monkeypatch):
     response = client.post("/api/calls")
     assert response.status_code == 503
     assert "not set up" in response.json()["detail"]
+
+
+def test_calls_are_refused_while_all_lines_are_busy(client):
+    crashed = Call(started_at=now() - timedelta(hours=1))  # has no end time, but is not live
+    with api.db_factory() as db:
+        db.add_all([crashed, Call(ended_at=now())] + [Call() for _ in range(4)])
+        db.commit()
+        assert client.post("/api/calls").status_code == 200
+        db.add(Call())
+        db.commit()
+    response = client.post("/api/calls")
+    assert (response.status_code, response.json()["detail"][:18]) == (503, "All lines are busy")
+
+
+def test_health_needs_aria_as_well_as_the_page(client, monkeypatch):
+    monkeypatch.setattr(api, "ARIA_HEALTH", "http://127.0.0.1:1/")  # nothing answers here
+    assert client.get("/api/health").status_code == 503
+    monkeypatch.setattr(api.urllib.request, "urlopen", lambda url, timeout: io.BytesIO(b"OK"))
+    assert client.get("/api/health").status_code == 200
 
 
 def test_reset_brings_back_a_cancelled_order(client):

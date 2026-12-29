@@ -10,7 +10,7 @@ from sqlalchemy import select
 from aria import agent
 from aria.db import make_session_factory
 from aria.models import Call, Handoff, Order, TranscriptLine
-from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE
+from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE, TIME_UP
 from aria.seed import reset_orders
 from aria.settings import VoiceSettings, save_settings
 from aria.tools import CallState
@@ -116,6 +116,11 @@ def test_silence_gets_one_check_in_then_a_goodbye(factory, monkeypatch):
     monkeypatch.setattr(agent, "SILENCE_SECONDS", 0.3)
     lines = hold_call(factory, [], [], until_ended=True, silence=0.3)
     assert lines == [("aria", CHECK_IN["en"]), ("aria", SILENT_GOODBYE["en"])]
+
+
+def test_a_very_long_call_is_ended_politely(factory, monkeypatch):
+    monkeypatch.setattr(agent, "MAX_CALL_SECONDS", 0.3)
+    assert hold_call(factory, [], [], until_ended=True) == [("aria", TIME_UP["en"])]
 
 
 def test_response_time_includes_the_pause_the_customer_waits_through():

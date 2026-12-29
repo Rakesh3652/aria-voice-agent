@@ -4,6 +4,7 @@ There is one saved set for the shop, because one manager sets how Aria sounds fo
 every customer. It lives in the database, so it survives a refresh.
 """
 
+import os
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -12,6 +13,14 @@ from sqlalchemy.orm import Session
 from aria.models import Setting
 
 KEY = "voice"
+
+# The browser asks LiveKit for this name. The online Aria uses another one, so that a copy
+# running on a laptop never picks up her calls.
+AGENT_NAME = os.getenv("AGENT_NAME", "aria")
+
+# Anyone can open the page, and every minute of a call costs money.
+MAX_CALLS_AT_ONCE = 5
+MAX_CALL_SECONDS = 600
 
 # Names shown in the panel, and the Sarvam voice behind each. All three were recorded
 # for support calls that mix Hindi and English.

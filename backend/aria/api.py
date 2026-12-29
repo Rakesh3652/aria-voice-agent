@@ -4,6 +4,7 @@ Run `python -m uvicorn aria.api:app`, then open http://localhost:8000.
 """
 
 import os
+import urllib.request
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -11,14 +12,17 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
 from livekit import api as livekit
-from sqlalchemy import select
+from sqlalchemy import func, select
 
-from aria.agent import AGENT_NAME
 from aria.db import make_engine, make_session_factory
-from aria.models import Call, Handoff, Order, ToolEvent, TranscriptLine
+from aria.models import Call, Handoff, Order, ToolEvent, TranscriptLine, now
 from aria.notes import split_notes
 from aria.seed import prepare, reset_orders
-from aria.settings import VoiceSettings, load_settings, reset_settings, save_settings
+from aria.settings import (
+    AGENT_NAME, MAX_CALL_SECONDS, MAX_CALLS_AT_ONCE, VoiceSettings, load_settings, reset_settings, save_settings,
+)
+
+ARIA_HEALTH = "http://127.0.0.1:8081/"  # LiveKit's address for this when run with "start"
 
 app = FastAPI(title="Aria")
 engine = make_engine()
@@ -26,11 +30,30 @@ prepare(engine)
 db_factory = make_session_factory(engine)
 
 
+@app.get("/api/health")
+def health() -> dict:
+    """The host sends callers here only after this answers, so it checks both halves of the app."""
+    with db_factory() as db:
+        db.execute(select(1))
+    try:
+        # Aria's own check. It fails while she is not connected to LiveKit.
+        urllib.request.urlopen(ARIA_HEALTH, timeout=3).close()
+    except OSError as error:
+        raise HTTPException(503, "Aria is not ready to take calls.") from error
+    return {"status": "ok"}
+
+
 @app.post("/api/calls")
 def start_call() -> dict:
     """A short-lived pass for one room, which also tells Aria to join it."""
     if not all(os.getenv(k) for k in ("LIVEKIT_URL", "LIVEKIT_API_KEY", "LIVEKIT_API_SECRET")):
         raise HTTPException(503, "The call service is not set up yet: LiveKit keys are missing.")
+    with db_factory() as db:
+        # A call that crashed never gets an end time, so very old ones are not counted.
+        recent = now() - timedelta(seconds=MAX_CALL_SECONDS + 60)
+        live = db.scalar(select(func.count()).where(Call.ended_at.is_(None), Call.started_at > recent))
+    if live >= MAX_CALLS_AT_ONCE:
+        raise HTTPException(503, "All lines are busy. Please try again in a few minutes.")
     room = f"call-{uuid.uuid4().hex[:12]}"
     token = (
         livekit.AccessToken()
