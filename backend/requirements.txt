@@ -3,6 +3,6 @@ psycopg[binary]>=3.3,<4
 python-dotenv>=1.0
 fastapi>=0.170,<1
 uvicorn[standard]>=0.30
-livekit-agents>=1.9.7,<2
-livekit-plugins-sarvam>=1.9.7,<2
+livekit-agents==1.9.7
+livekit-plugins-sarvam==1.9.7
 pytest>=9.2,<10

@@ -1,0 +1,7 @@
+# Only what the Dockerfile copies is sent, so keys and local data can never end up in the image.
+*
+!backend/requirements.txt
+!backend/start.sh
+!backend/aria
+**/__pycache__
+**/.env*

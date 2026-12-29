@@ -47,6 +47,7 @@ allowed, so a clever caller cannot talk Aria into breaking a rule.
 | `backend/aria/seed.py` | The six sample orders |
 | `backend/aria/models.py` | Database tables |
 | `backend/tests/` | One test for each rule |
+| `Dockerfile`, `backend/start.sh` | Run Aria and the page together on a host |
 
 ## The call record
 
@@ -65,7 +66,10 @@ Good to know:
   her about 0.4 seconds later than shown.
 - The fixed sentence before a handoff shows no response time.
 - The model can misjudge a call. In 42 test descriptions it marked one unanswered question as resolved.
-- Anyone who can open the page can read every call. A real shop would need a manager sign-in.
+- Anyone who can open the page can read every call and change the settings. A real shop would
+  need a manager sign-in.
+- Five calls can run at once, and each ends after 10 minutes, so a public link cannot run up a
+  large bill.
 
 ## Set up (Windows, Python 3.12)
 
@@ -92,3 +96,18 @@ from the `backend` folder, and open http://localhost:8000 in Chrome.
 ```powershell
 .venv\Scripts\python -m uvicorn aria.api:app
 ```
+
+## Put it online
+
+The host needs to run a Dockerfile, stay on all the time, and have 1 GB of memory. Aria must
+stay on because she waits for calls: a host that sleeps would leave the first caller waiting.
+
+1. Deploy this repository. The host builds the `Dockerfile` by itself.
+2. Add a PostgreSQL database.
+3. Set `DATABASE_URL`, `LIVEKIT_URL`, `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` and `SARVAM_API_KEY`.
+4. Use `/api/health` as the health check. It passes only when both the page and Aria are ready.
+
+With the host's limits (1 GB, 2 processors) on a laptop, it used about 390 MB while waiting and
+820 MB with five silent calls at once.
+
+To run the tests on PostgreSQL, set `TEST_DATABASE_URL` to an empty database.
