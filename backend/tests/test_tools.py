@@ -76,6 +76,7 @@ def test_policy_windows(db, state, order_id, can_return, can_report_damage):
     order = verify(db, state, order_id)
     assert order["within_return_window"] is can_return
     assert order["within_damage_window"] is can_report_damage
+    assert order["return_decision"].startswith("YES only if" if can_return else "NO")
 
 
 # Cancelling an order

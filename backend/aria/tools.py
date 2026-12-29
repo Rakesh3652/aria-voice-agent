@@ -138,10 +138,21 @@ def _describe(order: Order) -> dict:
         "courier": order.courier,
         "tracking_id": order.tracking_id,
         "note": order.note,
+        "return_decision": _return_decision(age),
         "can_cancel": order.status == OrderStatus.PROCESSING,
         "within_return_window": age is not None and age <= RETURN_WINDOW_HOURS,
         "within_damage_window": age is not None and age <= DAMAGE_WINDOW_HOURS,
     }
+
+
+def _return_decision(age: int | None) -> str:
+    """Decided here, in words, so the model repeats a decision instead of making one."""
+    if age is None:
+        return "NO. It has not been delivered, so there is nothing to return yet."
+    if age > RETURN_WINDOW_HOURS:
+        return "NO. The 7 day return window has passed. This is final and has no exceptions."
+    return ("YES only if the item is unopened, unused and in its original packaging. "
+            "If it was opened or used: NO. This is final and has no exceptions.")
 
 
 def _refuse_cancel(db: Session, state: CallState, order: Order | None) -> dict:
