@@ -87,18 +87,21 @@ How it works, in `quality.py`:
 
 1. The language model gets the transcript, the facts of the orders that were checked, and the policies.
    For each of Aria's lines it writes what she said, what is true, and which rule she broke, if any.
-2. If it reports a mistake, it checks that one again before any marks are lost.
-3. The code copies the quote from the transcript and takes off fixed marks, from 25 to 50. The model
+2. The code adds lines that tell an order's status before the caller was checked, because the model
+   often missed those.
+3. A second look at only these lines decides if marks are lost. It also sees the manager's notes, which may
+   add an offer but never change a policy.
+4. The code copies the quote from the transcript and takes off fixed marks, from 25 to 50. The model
    writes neither, so it cannot invent a quote.
-4. Code alone finds leaked names, leaked or invented tracking IDs, and offers to cancel that nobody asked for.
+5. Code alone finds leaked names, leaked or invented tracking IDs, and offers to cancel that nobody asked for.
 
 A call is "Not scored" if the customer said nothing or the check failed. That never shows as full marks.
 
-**How often is it right?** `python -m evals.quality` tries it on 85 made-up calls. In each of the last two
-runs, 39 of 40 good calls kept full marks, and 44 of 45 bad calls lost marks on exactly the bad line. The
-rules were improved using these same calls, so expect a little less on real ones. The usual misses
-are a date that is one day off, and an order's status told before the caller was checked. It also sometimes
-marks "2 days" as wrong because the policy says "48 hours". So the page tells the manager to read the line first.
+**How often is it right?** `python -m evals.quality` tries it on 88 made-up calls. Over two runs, all 84
+checks of good calls kept full marks, and 86 of 92 checks of bad calls lost marks on exactly the bad line.
+The rules were improved using these same calls, so expect a little less on real ones. What it misses most
+is a wrong number of days, such as "tomorrow" instead of "in 2 days". So full marks mean "no mistake found",
+not "no mistake", and the page says so.
 
 ## Set up (Windows, Python 3.12)
 
