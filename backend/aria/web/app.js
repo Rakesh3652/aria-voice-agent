@@ -67,16 +67,23 @@ async function start() {
     };
     room.on("participantAttributesChanged", readAria);
     room.on("participantConnected", (aria) => readAria(aria.attributes)); // she may have news already
-    room.on("reconnecting", () => show("Reconnecting", "The connection is weak."));
-    room.on("reconnected", () => show("Listening"));
-    // Aria closes the room herself. If she is gone and it stays open, something broke.
     const thisRoom = room;
+    let lost; // LiveKit alone keeps trying for much longer than anyone waits
+    const connectionLost = () => {
+      show("Reconnecting", "The connection is weak.");
+      lost ??= setTimeout(() => { problem ??= `The connection was lost. ${TRY_AGAIN}`; thisRoom.disconnect(); }, 15000);
+    };
+    room.on("signalReconnecting", connectionLost);
+    room.on("reconnecting", connectionLost);
+    room.on("reconnected", () => { clearTimeout(lost); lost = null; show("Listening"); });
+    // Aria closes the room herself. If she is gone and it stays open, something broke.
     room.on("participantDisconnected", () => setTimeout(() => {
       if (thisRoom.state === "disconnected") return;
       problem ??= `The call stopped unexpectedly. ${TRY_AGAIN}`;
       thisRoom.disconnect();
     }, 3000));
     room.on("disconnected", (reason) => {
+      clearTimeout(lost);
       const why = LivekitClient.DisconnectReason;
       const planned = [why.CLIENT_INITIATED, why.ROOM_DELETED, why.PARTICIPANT_REMOVED].includes(reason);
       if (!planned) problem ??= `The connection was lost. ${TRY_AGAIN}`;

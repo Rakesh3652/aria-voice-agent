@@ -111,7 +111,7 @@ voice, she also says sorry. Each case below was tested by breaking that part on 
 | Speech to text, the AI model or the voice | Which one is not working, and to try again in a few minutes |
 | A service that goes silent without an error | The same message, once Aria has kept them waiting for 10 seconds in total |
 | The order database | That orders cannot be looked up |
-| The call service (LiveKit), or the internet | That it cannot be reached |
+| The call service (LiveKit), or the internet | That it cannot be reached. In a call: "Reconnecting", then the end after 15 seconds |
 | Aria herself crashes | "The call stopped unexpectedly", after about 25 seconds, when LiveKit notices |
 | The microphone | If it is blocked, missing or used by another app |
 
