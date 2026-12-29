@@ -1,5 +1,6 @@
 import asyncio
 import json
+import time
 
 import pytest
 
@@ -24,8 +25,10 @@ def db(engine):
 
 
 def say(db, speaker, text):
+    time.sleep(0.03)  # the computer's clock moves in steps, and two lines in one step can swap places
     db.add(TranscriptLine(call_pk=1, speaker=speaker, text=text))
     db.commit()
+    time.sleep(0.03)
 
 
 def answer(*lines):
