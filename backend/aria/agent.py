@@ -15,7 +15,6 @@ from livekit.agents import (
     StopResponse, cli, function_tool, inference,
 )
 from livekit.agents.voice.agent_session import SessionConnectOptions
-from livekit.plugins import sarvam
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
@@ -23,6 +22,7 @@ from aria import tools
 from aria.db import make_engine, make_session_factory
 from aria.language import separate_numbers, voice_code
 from aria.models import Base, Call, TranscriptLine, now
+from aria.pace import at_speed
 from aria.prompt import (
     CHECK_IN, CONNECTING, CONNECTING_DAMAGED, GREETING, INSTRUCTIONS, SILENT_GOODBYE,
     SORRY, TIME_UP,
@@ -38,7 +38,11 @@ from aria.tools import CallState
 
 log = logging.getLogger("aria")
 
-LLM_MODEL = "sarvam-105b-conversations"
+# LiveKit runs these three for us, and its free plan includes $2.50 of them every month.
+# When that is used up they stop until the next month. Nothing is ever charged.
+STT_MODEL = "deepgram/nova-3"
+LLM_MODEL = "google/gemma-4-31b-it"
+TTS_MODEL = "cartesia/sonic-3.6"
 SILENCE_SECONDS = 8.0
 PAUSE_MS = 400  # this much quiet means the customer has finished
 PROBLEM_SECONDS = 12.0  # the longest an apology may take
@@ -132,13 +136,13 @@ class Aria(Agent):
             yield chunk
 
     async def tts_node(self, text, model_settings):
-        # The voice service takes these with each reply, so all of them can change mid-call.
+        # Set again for each reply, so all of them can change mid-call.
         settings = await self._settings()
         language = reply_language(settings, customer_lines(self.session.history))
         self.session.tts.update_options(
-            pace=settings.speed, speaker=VOICES[settings.voice],
-            target_language_code=voice_code(language))
-        async for frame in Agent.default.tts_node(self, text, model_settings):
+            voice=VOICES[settings.voice], language=voice_code(language))
+        frames = Agent.default.tts_node(self, text, model_settings)
+        async for frame in at_speed(frames, settings.speed):
             yield frame
 
     @function_tool
@@ -194,11 +198,11 @@ class Aria(Agent):
 def response_time(timing: dict) -> int | None:
     """Milliseconds from the customer's last word to Aria's voice.
 
-    LiveKit starts its clock when Sarvam reports the end of speech, and Sarvam reports it only
-    after the pause. The customer waits through that pause too, so it is added back.
+    Deepgram gives the moment the last word ended, and LiveKit starts its clock there. So the
+    pause that tells us the customer has finished is already part of the time.
     """
     latency = timing.get("e2e_latency")
-    return None if latency is None else round(latency * 1000) + PAUSE_MS
+    return None if latency is None else round(latency * 1000)
 
 
 def watch_call(
@@ -335,16 +339,14 @@ async def answer_call(ctx: JobContext) -> None:
         state, call_id = CallState(call_pk=call.id), call.call_id
 
     session = AgentSession(
-        stt=sarvam.STTRealtime(
-            model="saaras:v4", language="auto", mode="codemix", stream_type="fast",
-            vad_min_silence_ms=PAUSE_MS,
-            # Do not add "ORD": it made "order one zero three" come back as just "ORD".
-            # Do not add "Aura Skincare": an unclear "go ahead" came back as those two words.
-            keyterms=["Aria", "Vitamin C Serum", "Rose Toner"],
-        ),
-        llm=sarvam.LLM(model=LLM_MODEL, temperature=0.2),
-        tts=sarvam.TTS(model="bulbul:v4-flash", speaker=VOICES["Simran"]),
-        # Sarvam decides when the customer has finished. This detector runs on our side and
+        # "hi" also writes down English and Hinglish correctly. "multi" sounds like the better
+        # choice, but it turned a short "haan ji" into Arabic letters.
+        stt=inference.STT(STT_MODEL, language="hi", extra_kwargs={
+            "endpointing": PAUSE_MS, "keyterm": ["Aria", "Vitamin C Serum", "Rose Toner"]}),
+        llm=inference.LLM(LLM_MODEL, extra_kwargs={"temperature": 0.2}),
+        # Without the last option, LiveKit may answer in a stranger's voice when Cartesia is down.
+        tts=inference.TTS(TTS_MODEL, voice=VOICES["Simran"], disable_system_default_fallback=True),
+        # Deepgram decides when the customer has finished. This detector runs on our side and
         # only notices that they started, so Aria can stop talking without waiting for text.
         vad=inference.VAD(),
         turn_handling={
@@ -375,7 +377,7 @@ async def answer_call(ctx: JobContext) -> None:
             with db_factory() as db:
                 db.get(Call, state.call_pk).ended_at = ended_at
                 db.commit()
-            model = sarvam.LLM(model=LLM_MODEL, temperature=0)
+            model = inference.LLM(LLM_MODEL, extra_kwargs={"temperature": 0})
             await save_record(db_factory, state.call_pk, model, state.problem)
 
     ctx.add_shutdown_callback(finish)

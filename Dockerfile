@@ -4,7 +4,7 @@ FROM python:3.12-slim
 # AGENT_NAME keeps the online Aria apart from a copy running on a laptop.
 ENV PYTHONUNBUFFERED=1 AGENT_NAME=aria-online
 
-# LiveKit loads its own model for noticing the end of a sentence, which takes 450 MB. Sarvam
+# LiveKit loads its own model for noticing the end of a sentence, which takes 450 MB. Deepgram
 # does that job here, so the model would only fill the memory.
 ENV LIVEKIT_AGENTS_PRELOAD_LOCAL_INFERENCE=0
 

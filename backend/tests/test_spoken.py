@@ -43,6 +43,7 @@ def test_details_the_customer_already_gave(lines, found):
 @pytest.mark.parametrize("line, written", [
     ("Cancel order one zero three, digits one one seven seven.", "Cancel order 103 digits 1177"),
     ("order एक सौ चार return करना है. Last four digits पांच छह शून्य दो.", "order 104 return करना है. Last 4 digits 5602"),
+    ("order एक सौ तीन cancel करना है, digits एक एक साथ साथ.", "order 103 cancel करना है, digits 1177"),
     ("order 103 1177", "order 103 1177"),  # two finished numbers stay apart
     ("Where is my parcel?", "Where is my parcel?"),
 ])

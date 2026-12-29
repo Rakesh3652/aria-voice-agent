@@ -22,12 +22,12 @@ AGENT_NAME = os.getenv("AGENT_NAME", "aria")
 MAX_CALLS_AT_ONCE = 5
 MAX_CALL_SECONDS = 600
 
-# Names shown in the panel, and the Sarvam voice behind each. All three were recorded
-# for support calls that mix Hindi and English.
+# Names shown in the panel, and the Cartesia voice behind each. All three can mix Hindi and
+# English in one sentence.
 VOICES = {
-    "Simran": "simran_enhi_customer",
-    "Ishita": "ishita_enhi_customer",
-    "Shalini": "shalini_enhi_customer",
+    "Simran": "faf0731e-dfb9-4cfc-8119-259a79b27e12",
+    "Ishita": "95d51f79-c397-46f9-b49a-23763d3eaa2d",
+    "Shalini": "bec003e2-3cb3-429c-8468-206a393c67ad",
 }
 
 

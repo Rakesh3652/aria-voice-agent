@@ -15,14 +15,16 @@ lists six sample orders to ask about.
 flowchart LR
   B[Browser: microphone and speaker] <-->|live audio| L[LiveKit]
   L <--> A[Aria: agent.py]
-  A -->|speech to text| S1[Sarvam saaras v4]
-  A -->|what to say or do| S2[Sarvam 105b]
-  A -->|text to speech| S3[Sarvam bulbul v4]
+  A -->|speech to text| S1[Deepgram Nova-3]
+  A -->|what to say or do| S2[Gemma 4 31B]
+  A -->|text to speech| S3[Cartesia Sonic 3.6]
   A --> T[Three tools: tools.py]
   T --> D[(Orders, transcript, call records)]
   B -->|start a call, settings, history| W[Web server: api.py]
   W --> D
 ```
+
+All three services run through LiveKit, so one account and one set of keys is enough.
 
 The language model chooses which tool to call. The Python code decides if it is
 allowed, so a clever caller cannot talk Aria into breaking a rule.
@@ -42,6 +44,7 @@ allowed, so a clever caller cannot talk Aria into breaking a rule.
 | `backend/aria/api.py`, `web/` | The web server and the page |
 | `backend/aria/record.py` | Writes the call record when a call ends |
 | `backend/aria/quality.py` | Scores the call when it ends |
+| `backend/aria/pace.py` | Speaks at exactly the speed on the slider |
 | `backend/aria/speech.py` | Reads codes like ORD-104 aloud one digit at a time |
 | `backend/aria/notes.py` | Leaves out manager notes that try to change store policy |
 | `backend/aria/language.py` | Decides if Aria answers in English, Hindi or Hinglish |
@@ -69,7 +72,7 @@ Good to know:
   waits for, to her first sound. It is measured on her side. In our test calls the customer heard
   her about 0.4 seconds later than shown.
 - The fixed sentence before a handoff shows no response time.
-- The model can misjudge a call. In 42 test descriptions it marked one unanswered question as resolved.
+- The model can misjudge a call, for example by marking an unanswered question as resolved.
 - Anyone who can open the page can read every call and change the settings. A real shop would
   need a manager sign-in.
 - Five calls can run at once, and each ends after 10 minutes, so a public link cannot run up a
@@ -95,9 +98,8 @@ How it works, in `quality.py`:
 
 A call is "Not scored" if the customer said nothing or the check failed. That never shows as full marks.
 
-**How often is it right?** `python -m evals.quality` tries it on 88 made-up calls. Over three runs, 125 of
-126 checks of good calls kept full marks (one could not be scored), and 130 of 138 checks of bad calls lost
-marks on exactly the bad line.
+**How often is it right?** `python -m evals.quality` tries it on 88 made-up calls. With the model
+used now, in one run, 41 of 42 good calls kept full marks, and 45 of 46 bad calls lost marks on exactly the bad line.
 The rules were improved using these same calls, so expect a little less on real ones. What it misses most
 is a wrong number of days, such as "tomorrow" instead of "in 2 days". So full marks mean "no mistake found",
 not "no mistake", and the page says so.
@@ -139,7 +141,7 @@ Without a `DATABASE_URL`, orders are saved in a local SQLite file.
 
 ## Make a call
 
-Put your LiveKit and Sarvam keys in `.env`. Then run each command in its own window,
+Put your LiveKit keys in `.env`. Then run each command in its own window,
 from the `backend` folder, and open http://localhost:8000 in Chrome.
 
 ```powershell
@@ -163,6 +165,14 @@ All three have a free plan. What that costs in return:
 - When nobody is calling, LiveKit may put Aria to sleep. The next caller then waits about 10 to 20
   seconds, and the page says so.
 - LiveKit gives 1,000 call minutes a month. Supabase pauses a database after a week without use.
+
+- LiveKit's free plan includes $2.50 a month for the speech, AI and voice services. By their list prices that
+  is roughly 35 to 40 calls of three minutes. When it is used up, calls fail with a clear message until the next
+  month, and nothing is charged.
+
+Aria first used Sarvam, which is made for Indian languages, but its free credit is given only once and testing
+used it up. The services now were chosen by testing: Deepgram's Hindi mode wrote down 13 of 13 test lines
+correctly in English, Hindi and Hinglish, while its "multi" mode failed on short answers like "haan ji".
 
 Render's free plan was too small: a tenth of a processor, while one call needs several times that.
 

@@ -53,4 +53,4 @@ def main_language(customer_lines: Iterable[str]) -> str:
 
 def voice_code(language: str) -> str:
     """The language code the voice needs to pronounce the reply correctly."""
-    return "en-IN" if language == "English" else "hi-IN"
+    return "en" if language == "English" else "hi"

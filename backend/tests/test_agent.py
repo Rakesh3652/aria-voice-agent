@@ -132,8 +132,8 @@ def test_a_very_long_call_is_ended_politely(factory, monkeypatch):
     assert hold_call(factory, [], [], until_ended=True) == [("aria", TIME_UP["en"])]
 
 
-def test_response_time_includes_the_pause_the_customer_waits_through():
-    assert agent.response_time({"e2e_latency": 0.63}) == 1030
+def test_response_time():
+    assert agent.response_time({"e2e_latency": 0.963}) == 963
     assert agent.response_time({}) is None  # the greeting answers nobody
 
 

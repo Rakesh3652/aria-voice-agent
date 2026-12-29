@@ -1,14 +1,14 @@
-"""How often the quality score is right. It asks the real model, so it needs SARVAM_API_KEY.
+"""How often the quality score is right. It asks the real model, so it needs the LiveKit keys.
 
 Run `python -m evals.quality` from the backend folder. It takes about two minutes, because a
-faster run hits Sarvam's rate limit.
+faster run hits LiveKit's rate limit.
 """
 
 import asyncio
 from datetime import timedelta
 
 import aiohttp
-from livekit.plugins import sarvam
+from livekit.agents import inference
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import StaticPool
@@ -52,7 +52,7 @@ def build(script: str) -> tuple[CallToCheck, str | None]:
 async def main() -> None:
     good, bad = GOOD_CALLS.strip().split("\n\n"), BAD_CALLS.strip().split("\n\n")
     async with aiohttp.ClientSession():
-        model = sarvam.LLM(model=LLM_MODEL, temperature=0)
+        model = inference.LLM(LLM_MODEL, extra_kwargs={"temperature": 0})
 
         async def check(number: int, script: str) -> bool:
             await asyncio.sleep(number * SECONDS_BETWEEN_CALLS)
