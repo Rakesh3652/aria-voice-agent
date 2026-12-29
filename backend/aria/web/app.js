@@ -1,8 +1,20 @@
 const $ = (id) => document.getElementById(id);
 const LABELS = { initializing: "Connecting", idle: "Listening", listening: "Listening", thinking: "Thinking", speaking: "Speaking" };
-let room, callId;
+let room, callId, waiting = [];
 
 function show(status, error = "") { $("status").textContent = status; $("error").textContent = error; }
+// Online, Aria may sleep when nobody is calling, and then she needs a moment to join.
+function waitForAria() {
+  const thisRoom = room;
+  waiting = [
+    setTimeout(() => show("Waking Aria up. This can take 20 seconds."), 4000),
+    setTimeout(async () => {
+      await thisRoom.disconnect();
+      show("Not connected", "Aria did not answer. Please press Start Call again.");
+    }, 45000),
+  ];
+}
+function stopWaiting() { waiting.forEach(clearTimeout); }
 function inCall(yes) { $("start").disabled = yes; $("end").disabled = !yes; }
 
 function drawOrders(orders) {
@@ -26,11 +38,11 @@ async function start() {
     room.on("trackSubscribed", (track) => { if (track.kind === "audio") document.body.append(track.attach()); });
     room.on("participantAttributesChanged", (changed) => {
       const state = changed["lk.agent.state"];
-      if (state) show(LABELS[state] ?? state);
+      if (state) { stopWaiting(); show(LABELS[state] ?? state); }
       if (changed.call_id) callId = changed.call_id;
     });
     room.on("disconnected", () => {
-      inCall(false); show("Call ended"); loadOrders();
+      stopWaiting(); inCall(false); show("Call ended"); loadOrders();
       if (callId) showCall(callId, { justEnded: true }).then(() => $("transcript").replaceChildren());
     });
     room.registerTextStreamHandler("lk.transcription", async (reader, from) => {
@@ -51,10 +63,11 @@ async function start() {
       const ms = Number(await reader.readAll());
       line?.append(" ", element("small", responseTime(ms)));
     });
+    waitForAria();
     await room.connect(pass.url, pass.token);
     await room.localParticipant.setMicrophoneEnabled(true, { echoCancellation: true, noiseSuppression: true });
   } catch (error) {
-    room?.disconnect(); inCall(false);
+    stopWaiting(); room?.disconnect(); inCall(false);
     show("Not connected", error.name === "NotAllowedError"
       ? "The microphone is blocked. Allow it in the address bar, then press Start Call again."
       : error.name === "NotFoundError" ? "No microphone was found." : error.message);
