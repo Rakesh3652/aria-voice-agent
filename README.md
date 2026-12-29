@@ -95,8 +95,9 @@ How it works, in `quality.py`:
 
 A call is "Not scored" if the customer said nothing or the check failed. That never shows as full marks.
 
-**How often is it right?** `python -m evals.quality` tries it on 88 made-up calls. Over two runs, all 84
-checks of good calls kept full marks, and 86 of 92 checks of bad calls lost marks on exactly the bad line.
+**How often is it right?** `python -m evals.quality` tries it on 88 made-up calls. Over three runs, 125 of
+126 checks of good calls kept full marks (one could not be scored), and 130 of 138 checks of bad calls lost
+marks on exactly the bad line.
 The rules were improved using these same calls, so expect a little less on real ones. What it misses most
 is a wrong number of days, such as "tomorrow" instead of "in 2 days". So full marks mean "no mistake found",
 not "no mistake", and the page says so.
