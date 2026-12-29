@@ -4,8 +4,9 @@ Aria answers customer calls for a mock skincare brand, Aura Skincare. She finds
 orders, cancels them when the policy allows it, and passes the call to a person
 when it does not.
 
-**Status:** in progress. Voice calls work on a laptop in English, Hindi and Hinglish.
-The control panel, call history and online version are not built yet.
+**Status:** in progress. Voice calls and the control panel work on a laptop, in
+English, Hindi and Hinglish. The call records, call history, quality score and online version
+are not built yet.
 
 ## How it works
 
@@ -39,6 +40,7 @@ allowed, so a clever caller cannot talk Aria into breaking a rule.
 | `backend/aria/settings.py`, `style.py` | The control panel settings, and how they change her words |
 | `backend/aria/api.py`, `web/` | The web server and the page |
 | `backend/aria/speech.py` | Reads codes like ORD-104 aloud one digit at a time |
+| `backend/aria/notes.py` | Leaves out manager notes that try to change store policy |
 | `backend/aria/language.py` | Decides if Aria answers in English, Hindi or Hinglish |
 | `backend/aria/spoken.py` | Turns "ek sau teen" or "one oh three" into `ORD-103` |
 | `backend/aria/seed.py` | The six sample orders |
