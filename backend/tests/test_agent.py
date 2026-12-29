@@ -5,11 +5,10 @@ import json
 
 import pytest
 from livekit.agents import AgentSession, llm
-from sqlalchemy import create_engine, select
-from sqlalchemy.pool import StaticPool
+from sqlalchemy import select
 
 from aria import agent
-from aria.db import make_session_factory
+from aria.db import make_engine, make_session_factory
 from aria.models import Base, Call, Handoff, Order, TranscriptLine
 from aria.prompt import CHECK_IN, CONNECTING, SILENT_GOODBYE
 from aria.seed import reset_orders
@@ -41,9 +40,10 @@ class _Stream(llm.LLMStream):
 
 
 @pytest.fixture
-def factory():
-    engine = create_engine("sqlite://", poolclass=StaticPool,
-                           connect_args={"check_same_thread": False})
+def factory(tmp_path):
+    # A real file, as in the app. An in-memory database shares one connection between
+    # threads, and transcript lines were lost when a tool ran at the same moment.
+    engine = make_engine(f"sqlite:///{(tmp_path / 'test.db').as_posix()}")
     Base.metadata.create_all(engine)
     factory = make_session_factory(engine)
     with factory() as db:
@@ -69,7 +69,9 @@ def hold_call(factory, steps, customer_says, until_ended=False, silence=None):
                 await asyncio.wait_for(ended.wait(), timeout=20)
     asyncio.run(call())
     with factory() as db:
-        return [(t.speaker, t.text) for t in db.scalars(select(TranscriptLine).order_by(TranscriptLine.id))]
+        lines = db.scalars(select(TranscriptLine).order_by(TranscriptLine.id)).all()
+    factory.kw["bind"].dispose()  # Windows cannot delete the file while it is open
+    return [(line.speaker, line.text) for line in lines]
 
 
 LOOK_UP = ("get_order_details", {"order_id": "ORD-103", "phone_last4": "1177"})
