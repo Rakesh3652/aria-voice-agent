@@ -21,8 +21,9 @@ TONES = {
 }
 LENGTHS = {
     "Short": "Use one or two short sentences. Give only what was asked.",
-    "Detailed": "Use three to five sentences. Include the reason, the useful details you have, and what "
-                "the customer can do next.",
+    "Detailed": "Use two to five sentences. Include the reason, the useful details you have, and what "
+                "the customer can do next. Say each fact as you were given it. Never add how, where or when "
+                "an offer or policy applies if you were not told.",
 }
 NOTES = """
 
