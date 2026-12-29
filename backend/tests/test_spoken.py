@@ -1,6 +1,6 @@
 import pytest
 
-from aria.spoken import parse_last4, parse_order_id
+from aria.spoken import find_order_details, parse_last4, parse_order_id
 
 
 @pytest.mark.parametrize("said", [
@@ -24,3 +24,17 @@ def test_unclear_order_ids_are_not_guessed(said):
 ])
 def test_phone_digits(said, digits):
     assert parse_last4(said) == digits
+
+
+@pytest.mark.parametrize("lines, found", [
+    (["Where Is ORDER 101 Digits4321?"], ("ORD-101", "4321")),
+    (["Order number is 103", "Digits are 1177"], ("ORD-103", "1177")),
+    (["order 101 digits 4321", "Sorry, order 103 digits 1177"], ("ORD-103", "1177")),
+    (["मेरा ऑर्डर 101, आखिरी चार अंक 4321"], ("ORD-101", "4321")),
+    (["Order 101 digits 4321", "Thanks"], None),   # nothing new was said
+    (["Can I pay cash for a 3000 rupee order?"], None),
+    (["My phone is 9876544321, order 101"], None),  # a whole number, not the last four
+    ([], None),
+])
+def test_details_the_customer_already_gave(lines, found):
+    assert find_order_details(lines) == found

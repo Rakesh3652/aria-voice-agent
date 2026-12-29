@@ -31,6 +31,9 @@ FILLER = {
     "ऑर्डर", "नंबर", "मेरा", "है",
 }
 
+ORDER_IN_LINE = re.compile(r"(?:order|ord|ऑर्डर)\D{0,15}(\d{3})(?!\d)", re.IGNORECASE)
+DIGITS_IN_LINE = re.compile(r"(?:digits?|phone|अंक|फोन|फ़ोन)\D{0,15}(\d{4})(?!\d)", re.IGNORECASE)
+
 
 def to_digits(text: str) -> str | None:
     """'double one seven seven' -> '1177'. None if any word is not understood."""
@@ -72,6 +75,22 @@ def parse_order_id(text: str) -> str | None:
 def parse_last4(text: str) -> str | None:
     digits = to_digits(text or "")
     return digits if digits and len(digits) == 4 else None
+
+
+def find_order_details(customer_lines: list[str]) -> tuple[str, str] | None:
+    """The order ID and phone digits, when the newest line completes the pair.
+
+    Told only "use what they already said", the model still asked again. So the code looks.
+    A wrong find is harmless: get_order_details checks both against the order.
+    """
+    if not customer_lines:
+        return None
+    found = [ORDER_IN_LINE.findall(customer_lines[-1]), DIGITS_IN_LINE.findall(customer_lines[-1])]
+    if not any(found):
+        return None
+    everything = " ".join(customer_lines)
+    orders, digits = ORDER_IN_LINE.findall(everything), DIGITS_IN_LINE.findall(everything)
+    return (f"ORD-{orders[-1]}", digits[-1]) if orders and digits else None
 
 
 def _single_digit(word: str) -> int | None:

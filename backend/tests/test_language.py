@@ -1,6 +1,6 @@
 import pytest
 
-from aria.language import conversation_language, separate_numbers
+from aria.language import conversation_language, main_language, separate_numbers
 
 
 @pytest.mark.parametrize("lines, language", [
@@ -12,6 +12,10 @@ from aria.language import conversation_language, separate_numbers
     (["मेरा order कहाँ है?", "Okay, thanks"], "Hinglish"),
     (["मेरा order कहाँ है?", "Can you tell me in English?"], "English"),
     (["Where is my order?", "अच्छा, cancel कर दो"], "Hinglish"),
+    (["Mujhe return ke baare mein bataiye."], "Hinglish"),
+    (["Kya hai"], "Hindi"),
+    (["Where is my order?", "Haan"], "English"),
+    (["Do I have to pay the main amount for a kit?"], "English"),
 ])
 def test_language_follows_the_customer(lines, language):
     assert conversation_language(lines) == language
@@ -23,3 +27,8 @@ def test_language_follows_the_customer(lines, language):
 ])
 def test_numbers_are_separated_from_words(heard, tidy):
     assert separate_numbers(heard) == tidy
+
+
+def test_record_uses_the_language_spoken_most():
+    assert main_language(["मेरा order कहाँ है?", "वो broken है", "Okay thank you so much"]) == "Hinglish"
+    assert main_language(["1177"]) == "English"

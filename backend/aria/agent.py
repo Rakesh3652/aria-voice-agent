@@ -23,6 +23,7 @@ from aria.prompt import (
 )
 from aria.settings import VOICES, VoiceSettings, load_settings
 from aria.speech import speakable
+from aria.spoken import find_order_details
 from aria.style import how_to_reply, reply_language
 from aria.tools import CallState
 
@@ -78,7 +79,13 @@ class Aria(Agent):
 
     async def llm_node(self, chat_ctx, tools, model_settings):
         name = next(reversed(self.state.verified.values()), None)
-        instructions = how_to_reply(await self._settings(), customer_lines(chat_ctx), name)
+        said = customer_lines(chat_ctx)
+        # Only straight after the customer spoke. After a tool has answered, its result comes first.
+        just_spoke = bool(chat_ctx.items) and getattr(chat_ctx.items[-1], "role", None) == "user"
+        details = find_order_details(said) if just_spoke else None
+        if details and details[0] in self.state.verified:
+            details = None
+        instructions = how_to_reply(await self._settings(), said, name, details)
         chat_ctx = ChatContext([_tidy(item) for item in chat_ctx.items])
         chat_ctx.add_message(role="system", content=instructions)
         async for chunk in Agent.default.llm_node(self, chat_ctx, tools, model_settings):
